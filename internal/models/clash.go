@@ -140,3 +140,21 @@ type Version struct {
 	Meta    bool   `json:"meta"`
 	Version string `json:"version"`
 }
+
+// DNSAnswer represents a single DNS record returned by /dns/query.
+type DNSAnswer struct {
+	Name string `json:"name"`
+	Type int    `json:"type"`
+	TTL  int    `json:"TTL"`
+	Data string `json:"data"`
+}
+
+// DNSQueryResponse represents the response from GET /dns/query.
+type DNSQueryResponse struct {
+	Status   int `json:"Status"`
+	Question []struct {
+		Name string `json:"name"`
+		Type int    `json:"type"`
+	} `json:"Question"`
+	Answer []DNSAnswer `json:"Answer"`
+}

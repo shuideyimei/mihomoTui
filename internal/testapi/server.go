@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"time"
 
 	"mihomoTui/internal/models"
 )
@@ -203,6 +204,13 @@ func NewMockMihomoServerWithRecorderInternal(rec *Recorder, errorStatus int, err
 		})
 	})
 
+	// PUT /providers/proxies/{name} and GET /providers/proxies/{name}/healthcheck
+	mux.HandleFunc("/providers/proxies/", func(w http.ResponseWriter, r *http.Request) {
+		handler(w, r, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		})
+	})
+
 	// 7. GET /providers/rules
 	mux.HandleFunc("/providers/rules", func(w http.ResponseWriter, r *http.Request) {
 		handler(w, r, func(w http.ResponseWriter, r *http.Request) {
@@ -234,9 +242,13 @@ func NewMockMihomoServerWithRecorderInternal(rec *Recorder, errorStatus int, err
 		})
 	})
 
-	// 9. GET /connections  10. DELETE /connections/{id}
+	// 9. GET /connections  DELETE /connections  10. DELETE /connections/{id}
 	mux.HandleFunc("/connections", func(w http.ResponseWriter, r *http.Request) {
 		handler(w, r, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodDelete {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 			w.Header().Set("Content-Type", "application/json")
 			result := struct {
 				Connections     []models.Connection `json:"connections"`
@@ -246,6 +258,39 @@ func NewMockMihomoServerWithRecorderInternal(rec *Recorder, errorStatus int, err
 				ConnectionCount: 3,
 			}
 			json.NewEncoder(w).Encode(result)
+		})
+	})
+
+	// POST /cache/fakeip/flush, POST /cache/dns/flush
+	mux.HandleFunc("/cache/fakeip/flush", func(w http.ResponseWriter, r *http.Request) {
+		handler(w, r, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		})
+	})
+	mux.HandleFunc("/cache/dns/flush", func(w http.ResponseWriter, r *http.Request) {
+		handler(w, r, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		})
+	})
+
+	// POST /restart
+	mux.HandleFunc("/restart", func(w http.ResponseWriter, r *http.Request) {
+		handler(w, r, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		})
+	})
+
+	// GET /dns/query
+	mux.HandleFunc("/dns/query", func(w http.ResponseWriter, r *http.Request) {
+		handler(w, r, func(w http.ResponseWriter, r *http.Request) {
+			name := r.URL.Query().Get("name")
+			w.Header().Set("Content-Type", "application/json")
+			json.NewEncoder(w).Encode(models.DNSQueryResponse{
+				Status: 0,
+				Answer: []models.DNSAnswer{
+					{Name: name, Type: 1, TTL: 300, Data: "93.184.216.34"},
+				},
+			})
 		})
 	})
 
@@ -267,6 +312,106 @@ func NewMockMihomoServerWithRecorderInternal(rec *Recorder, errorStatus int, err
 				"JP":    150,
 			}
 			json.NewEncoder(w).Encode(delays)
+		})
+	})
+
+	// GET /traffic — streaming JSON lines until client cancels context.
+	mux.HandleFunc("/traffic", func(w http.ResponseWriter, r *http.Request) {
+		handler(w, r, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			flusher, _ := w.(http.Flusher)
+
+			samples := []models.Traffic{
+				{Up: 12288, Down: 131072},
+				{Up: 24576, Down: 262144},
+				{Up: 8192, Down: 524288},
+				{Up: 16384, Down: 196608},
+			}
+			writeSample := func(idx int) {
+				s := samples[idx%len(samples)]
+				line, _ := json.Marshal(s)
+				_, _ = fmt.Fprintf(w, "%s\n", line)
+				if flusher != nil {
+					flusher.Flush()
+				}
+			}
+			writeSample(0)
+			ticker := time.NewTicker(250 * time.Millisecond)
+			defer ticker.Stop()
+			for i := 1; ; i++ {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-ticker.C:
+					writeSample(i)
+				}
+			}
+		})
+	})
+
+	// GET /memory — streaming JSON lines until client cancels context.
+	mux.HandleFunc("/memory", func(w http.ResponseWriter, r *http.Request) {
+		handler(w, r, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			flusher, _ := w.(http.Flusher)
+
+			writeMem := func(inuse int64) {
+				line, _ := json.Marshal(models.MemoryUsage{Inuse: inuse, Oslimit: 0})
+				_, _ = fmt.Fprintf(w, "%s\n", line)
+				if flusher != nil {
+					flusher.Flush()
+				}
+			}
+			writeMem(41943040)
+			ticker := time.NewTicker(500 * time.Millisecond)
+			defer ticker.Stop()
+			for i := 1; ; i++ {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-ticker.C:
+					writeMem(41943040 + int64(i%4)*1048576)
+				}
+			}
+		})
+	})
+
+	// GET /logs — streaming JSON lines until client cancels context.
+	mux.HandleFunc("/logs", func(w http.ResponseWriter, r *http.Request) {
+		handler(w, r, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			flusher, _ := w.(http.Flusher)
+
+			initial := []models.Log{
+				{Type: "info", Payload: "[TCP] 192.168.1.100:54321 --> www.google.com:443 match DomainSuffix(google.com) using Proxy[HK]"},
+				{Type: "warning", Payload: "[DNS] mock warning: high latency on fallback resolver"},
+			}
+			writeLog := func(entry models.Log) {
+				line, _ := json.Marshal(entry)
+				_, _ = fmt.Fprintf(w, "%s\n", line)
+				if flusher != nil {
+					flusher.Flush()
+				}
+			}
+			for _, entry := range initial {
+				writeLog(entry)
+			}
+			ticker := time.NewTicker(500 * time.Millisecond)
+			defer ticker.Stop()
+			for i := 1; ; i++ {
+				select {
+				case <-r.Context().Done():
+					return
+				case <-ticker.C:
+					writeLog(models.Log{
+						Type:    "info",
+						Payload: fmt.Sprintf("[TCP] mock stream heartbeat #%d", i),
+					})
+				}
+			}
 		})
 	})
 

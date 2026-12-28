@@ -7,6 +7,13 @@ import (
 	"path/filepath"
 )
 
+// NamedEndpoint represents a saved Mihomo controller endpoint.
+type NamedEndpoint struct {
+	Name    string `json:"name"`
+	BaseURL string `json:"base_url"`
+	Secret  string `json:"secret"`
+}
+
 // AppConfig represents the application configuration
 type AppConfig struct {
 	// API settings
@@ -14,6 +21,16 @@ type AppConfig struct {
 
 	// Language setting ("zh" or "en")
 	Language string `json:"language"`
+
+	// Theme setting ("dark" or "light")
+	Theme string `json:"theme,omitempty"`
+
+	// Delay test settings
+	DelayTestURL string `json:"delay_test_url,omitempty"`
+	DelayTimeout int    `json:"delay_timeout,omitempty"`
+
+	// Saved controller endpoints
+	Endpoints []NamedEndpoint `json:"endpoints,omitempty"`
 }
 
 // GetValue returns configuration value by label
@@ -46,6 +63,12 @@ type APIConfig struct {
 	Secret  string `json:"secret"`
 }
 
+const (
+	DefaultTheme        = "dark"
+	DefaultDelayTestURL = "http://www.gstatic.com/generate_204"
+	DefaultDelayTimeout = 3000
+)
+
 // DefaultConfig returns the default configuration
 func DefaultConfig() *AppConfig {
 	return &AppConfig{
@@ -53,7 +76,10 @@ func DefaultConfig() *AppConfig {
 			BaseURL: "http://127.0.0.1:9090",
 			Secret:  "",
 		},
-		Language: "zh",
+		Language:     "zh",
+		Theme:        DefaultTheme,
+		DelayTestURL: DefaultDelayTestURL,
+		DelayTimeout: DefaultDelayTimeout,
 	}
 }
 
@@ -97,6 +123,20 @@ func (m *Manager) Load() error {
 	// Parse JSON
 	if err := json.Unmarshal(data, m.config); err != nil {
 		return fmt.Errorf("failed to parse config file: %w", err)
+	}
+
+	// Fill defaults for fields added in newer versions
+	if m.config.Language == "" {
+		m.config.Language = "zh"
+	}
+	if m.config.Theme == "" {
+		m.config.Theme = DefaultTheme
+	}
+	if m.config.DelayTestURL == "" {
+		m.config.DelayTestURL = DefaultDelayTestURL
+	}
+	if m.config.DelayTimeout <= 0 {
+		m.config.DelayTimeout = DefaultDelayTimeout
 	}
 
 	return nil
@@ -150,6 +190,88 @@ func (m *Manager) GetLanguage() string {
 func (m *Manager) SetLanguage(lang string) error {
 	m.config.Language = lang
 	return m.Save()
+}
+
+// GetTheme returns the configured UI theme ID.
+func (m *Manager) GetTheme() string {
+	if m.config.Theme == "" {
+		return DefaultTheme
+	}
+	return m.config.Theme
+}
+
+// SetTheme sets the UI theme ID and persists to disk.
+func (m *Manager) SetTheme(theme string) error {
+	if theme == "" {
+		theme = DefaultTheme
+	}
+	m.config.Theme = theme
+	return m.Save()
+}
+
+// GetDelayTestURL returns the configured delay test URL.
+func (m *Manager) GetDelayTestURL() string {
+	if m.config.DelayTestURL == "" {
+		return DefaultDelayTestURL
+	}
+	return m.config.DelayTestURL
+}
+
+// GetDelayTimeout returns the configured delay test timeout in milliseconds.
+func (m *Manager) GetDelayTimeout() int {
+	if m.config.DelayTimeout <= 0 {
+		return DefaultDelayTimeout
+	}
+	return m.config.DelayTimeout
+}
+
+// SetDelayTestConfig updates delay test URL and timeout and persists to disk.
+func (m *Manager) SetDelayTestConfig(url string, timeout int) error {
+	if url == "" {
+		url = DefaultDelayTestURL
+	}
+	if timeout <= 0 {
+		timeout = DefaultDelayTimeout
+	}
+	m.config.DelayTestURL = url
+	m.config.DelayTimeout = timeout
+	return m.Save()
+}
+
+// GetEndpoints returns a copy of saved named endpoints.
+func (m *Manager) GetEndpoints() []NamedEndpoint {
+	out := make([]NamedEndpoint, len(m.config.Endpoints))
+	copy(out, m.config.Endpoints)
+	return out
+}
+
+// UpsertEndpoint inserts or updates a saved endpoint by name and persists to disk.
+func (m *Manager) UpsertEndpoint(ep NamedEndpoint) error {
+	if ep.Name == "" {
+		return fmt.Errorf("endpoint name cannot be empty")
+	}
+	if ep.BaseURL == "" {
+		return fmt.Errorf("endpoint base URL cannot be empty")
+	}
+	for i, existing := range m.config.Endpoints {
+		if existing.Name == ep.Name {
+			m.config.Endpoints[i] = ep
+			return m.Save()
+		}
+	}
+	m.config.Endpoints = append(m.config.Endpoints, ep)
+	return m.Save()
+}
+
+// DeleteEndpoint removes a saved endpoint by name and persists to disk.
+func (m *Manager) DeleteEndpoint(name string) error {
+	for i, existing := range m.config.Endpoints {
+		if existing.Name == name {
+			m.config.Endpoints = append(m.config.Endpoints[:i], m.config.Endpoints[i+1:]...)
+			return m.Save()
+		}
+	}
+	return fmt.Errorf("endpoint %q not found", name)
 }
 
 // GetAPI returns API configuration

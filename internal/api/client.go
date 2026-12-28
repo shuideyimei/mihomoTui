@@ -116,9 +116,10 @@ func newHTTPClient(baseURL, secret string, timeout time.Duration) *HttpClient {
 
 	if strings.HasPrefix(baseURL, "unix://") {
 		socketPath := strings.TrimPrefix(baseURL, "unix://")
+		dialer := &net.Dialer{}
 		client.Transport = &http.Transport{
 			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return net.Dial("unix", socketPath)
+				return dialer.DialContext(ctx, "unix", socketPath)
 			},
 		}
 		// For the standard http.Client to parse the URL correctly,
@@ -162,6 +163,13 @@ func UpdateClient(baseURL, secret string) {
 func drainAndClose(resp *http.Response) {
 	io.Copy(io.Discard, resp.Body)
 	resp.Body.Close()
+}
+
+// GetBaseURL returns the configured API base URL in a thread-safe manner.
+func (c *HttpClient) GetBaseURL() string {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	return c.baseURL
 }
 
 // SetTimeout sets the HTTP client timeout
@@ -615,4 +623,117 @@ func (c *HttpClient) HealthCheck() error {
 	}
 
 	return nil
+}
+
+// CloseAllConnections closes all active connections via DELETE /connections.
+func (c *HttpClient) CloseAllConnections() error {
+	resp, err := c.makeRequest(http.MethodDelete, "/connections", nil)
+	if err != nil {
+		return err
+	}
+	defer drainAndClose(resp)
+
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("failed to close all connections, status: %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// FlushFakeIPCache clears the FakeIP cache via POST /cache/fakeip/flush.
+func (c *HttpClient) FlushFakeIPCache() error {
+	resp, err := c.makeRequest(http.MethodPost, "/cache/fakeip/flush", nil)
+	if err != nil {
+		return err
+	}
+	defer drainAndClose(resp)
+
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("failed to flush fakeip cache, status: %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// FlushDNSCache clears the DNS cache via POST /cache/dns/flush.
+func (c *HttpClient) FlushDNSCache() error {
+	resp, err := c.makeRequest(http.MethodPost, "/cache/dns/flush", nil)
+	if err != nil {
+		return err
+	}
+	defer drainAndClose(resp)
+
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("failed to flush DNS cache, status: %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// RestartCore triggers a Mihomo core restart via POST /restart.
+func (c *HttpClient) RestartCore() error {
+	resp, err := c.makeRequest(http.MethodPost, "/restart", nil)
+	if err != nil {
+		return err
+	}
+	defer drainAndClose(resp)
+
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("failed to restart core, status: %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// RefreshProxyProvider triggers an update for a specific proxy provider.
+func (c *HttpClient) RefreshProxyProvider(name string) error {
+	endpoint := fmt.Sprintf("/providers/proxies/%s", url.PathEscape(name))
+	resp, err := c.makeRequest(http.MethodPut, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	defer drainAndClose(resp)
+
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("failed to refresh proxy provider, status: %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// HealthCheckProxyProvider triggers a health check for a specific proxy provider.
+func (c *HttpClient) HealthCheckProxyProvider(name string) error {
+	endpoint := fmt.Sprintf("/providers/proxies/%s/healthcheck", url.PathEscape(name))
+	resp, err := c.makeRequest(http.MethodGet, endpoint, nil)
+	if err != nil {
+		return err
+	}
+	defer drainAndClose(resp)
+
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("failed to healthcheck proxy provider, status: %d", resp.StatusCode)
+	}
+	return nil
+}
+
+// QueryDNS performs a DNS lookup via Mihomo's GET /dns/query endpoint.
+func (c *HttpClient) QueryDNS(name, qtype string) (*models.DNSQueryResponse, error) {
+	if qtype == "" {
+		qtype = "A"
+	}
+	query := url.Values{}
+	query.Set("name", name)
+	query.Set("type", qtype)
+	endpoint := "/dns/query?" + query.Encode()
+
+	resp, err := c.makeRequest(http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer drainAndClose(resp)
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("DNS query failed, status: %d", resp.StatusCode)
+	}
+
+	var result models.DNSQueryResponse
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return nil, fmt.Errorf("failed to decode DNS query response: %w", err)
+	}
+	return &result, nil
 }

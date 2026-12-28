@@ -43,6 +43,20 @@ type Page struct {
 	cancel context.CancelFunc
 }
 
+// ApplyTheme reapplies the active theme palette to the subscriptions page.
+func (p *Page) ApplyTheme() {
+	components.ApplyThemeTree(p.Flex)
+	if p.importForm != nil {
+		components.ApplyThemeTree(p.importForm)
+	}
+	if p.subList != nil {
+		components.StyleSelectableList(p.subList)
+	}
+	if p.status != nil {
+		components.StyleStatusLine(p.status)
+	}
+}
+
 func NewPage(providerService *service.ProviderService) *Page {
 	page := &Page{
 		Flex:            tview.NewFlex(),

@@ -43,6 +43,20 @@ type Page struct {
 	mu            sync.Mutex
 }
 
+// ApplyTheme reapplies the active theme palette to the proxy groups page.
+func (p *Page) ApplyTheme() {
+	components.ApplyThemeTree(p.Flex)
+	if p.groupForm != nil {
+		components.ApplyThemeTree(p.groupForm)
+	}
+	if p.groupList != nil {
+		components.StyleSelectableList(p.groupList)
+	}
+	if p.status != nil {
+		components.StyleStatusLine(p.status)
+	}
+}
+
 func NewPage(groupService ...*service.ProxyGroupService) *Page {
 	var svc *service.ProxyGroupService
 	if len(groupService) > 0 {

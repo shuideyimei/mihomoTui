@@ -40,6 +40,20 @@ type ConfigManager struct {
 	editDirty      bool
 }
 
+// ApplyTheme reapplies the active theme palette to the config manager page.
+func (cm *ConfigManager) ApplyTheme() {
+	components.ApplyThemeTree(cm.Flex)
+	if cm.editFlex != nil {
+		components.ApplyThemeTree(cm.editFlex)
+	}
+	if cm.configList != nil {
+		components.StyleSelectableList(cm.configList)
+	}
+	if cm.statusText != nil {
+		components.StyleStatusLine(cm.statusText)
+	}
+}
+
 func newConfigManagerPage(profileService *service.ProfileService, bus *events.Bus) *ConfigManager {
 	cm := &ConfigManager{
 		Flex:           tview.NewFlex(),

@@ -9,6 +9,7 @@ import (
 
 	"mihomoTui/internal/api"
 	"mihomoTui/internal/config"
+	"mihomoTui/internal/events"
 	"mihomoTui/internal/i18n"
 	"mihomoTui/internal/models"
 	"mihomoTui/internal/ui"
@@ -22,6 +23,7 @@ import (
 type ConfigPage struct {
 	*tview.Flex
 	configManager *config.Manager
+	bus           *events.Bus
 
 	// Form components
 	form *tview.Form
@@ -44,12 +46,15 @@ type ConfigPage struct {
 }
 
 // NewConfigPage creates a new configuration page
-func NewConfigPage(configManager *config.Manager) *ConfigPage {
+func NewConfigPage(configManager *config.Manager, bus ...*events.Bus) *ConfigPage {
 	page := &ConfigPage{
 		Flex:          tview.NewFlex(),
 		configManager: configManager,
 		form:          tview.NewForm(),
 		currentConfig: configManager.Get(),
+	}
+	if len(bus) > 0 && bus[0] != nil {
+		page.bus = bus[0]
 	}
 
 	page.setupUI()
@@ -65,8 +70,8 @@ func (c *ConfigPage) setupUI() {
 	components.StyleFocusBorder(c.form)
 	c.form.SetButtonsAlign(tview.AlignCenter)
 	c.form.SetFieldBackgroundColor(ui.ThemeInputBg)
-	c.form.SetButtonStyle(tcell.StyleDefault.Background(ui.ThemeButtonBg).Foreground(tcell.ColorWhite))
-	c.form.SetButtonActivatedStyle(tcell.StyleDefault.Background(ui.ThemeButtonFocusBg).Foreground(tcell.ColorBlack))
+	c.form.SetButtonStyle(tcell.StyleDefault.Background(ui.ThemeButtonBg).Foreground(ui.ThemeButtonTextColor))
+	c.form.SetButtonActivatedStyle(tcell.StyleDefault.Background(ui.ThemeButtonFocusBg).Foreground(ui.ThemeButtonFocusText))
 
 	// Add inline status as a read-only field
 	statusView := tview.NewTextView()
@@ -249,6 +254,9 @@ func (c *ConfigPage) saveConfig() {
 
 	// Update API
 	api.UpdateClient(newConfig.API.BaseURL, newConfig.API.Secret)
+	if c.bus != nil {
+		c.bus.Publish(events.TopicAPIClientChanged, events.APIClientChangedEvent{BaseURL: newConfig.API.BaseURL})
+	}
 
 	c.currentConfig = &newConfig
 
@@ -278,6 +286,9 @@ func (c *ConfigPage) resetConfig() {
 	c.currentConfig = c.configManager.Get()
 
 	api.UpdateClient(c.currentConfig.API.BaseURL, c.currentConfig.API.Secret)
+	if c.bus != nil {
+		c.bus.Publish(events.TopicAPIClientChanged, events.APIClientChangedEvent{BaseURL: c.currentConfig.API.BaseURL})
+	}
 	ui.Updater.PostUi(func() {
 		// Update API
 		c.updateConfigForm()
@@ -360,13 +371,22 @@ func (c *ConfigPage) UpdateTexts() {
 			c.mixedPortField.SetLabel(i18n.T("cfg.mixed_port"))
 		}
 		if saveBtn := c.form.GetButton(0); saveBtn != nil {
-			saveBtn.SetLabel(i18n.T("cfg.save"))
+			saveBtn.SetLabel(i18n.T("cfg.save_btn"))
 		}
 		if resetBtn := c.form.GetButton(1); resetBtn != nil {
-			resetBtn.SetLabel(i18n.T("cfg.reset"))
+			resetBtn.SetLabel(i18n.T("cfg.reset_btn"))
 		}
 		if testBtn := c.form.GetButton(2); testBtn != nil {
 			testBtn.SetLabel(i18n.T("cfg.test_btn"))
 		}
 	})
+}
+
+// ApplyTheme reapplies theme colors across the config form page.
+func (c *ConfigPage) ApplyTheme() {
+	components.ApplyThemeTree(c.Flex)
+	if c.statusField != nil {
+		c.statusField.SetBackgroundColor(ui.ThemeBgColor)
+		c.statusField.SetTextColor(ui.ThemeTextColor)
+	}
 }

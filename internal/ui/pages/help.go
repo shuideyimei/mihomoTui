@@ -15,21 +15,23 @@ func buildHelpText(pageInfo []ui.PageInfo) string {
 
 [green::b]%s:[-::-]
 `, i18n.T("help.title"), i18n.T("help.section_nav"))
-	for index, item := range pageInfo {
-		ctrl := ""
-		if index < 9 {
-			ctrl = fmt.Sprintf(" / Ctrl+%d", index+1)
-		} else if index == 9 {
-			ctrl = " / Ctrl+0"
+	for _, item := range pageInfo {
+		if item.Separator {
+			text += "\n"
+			continue
 		}
-		text += fmt.Sprintf("  [white]%-18s[-] %s\n", item.Function+ctrl+" / "+item.Alt, item.Label())
+		shortcut := item.Function
+		if item.Alt != "" {
+			shortcut += " / Ctrl+" + item.Alt + " / Alt+" + item.Alt
+		}
+		text += fmt.Sprintf("  [white]%-22s[-] %s\n", shortcut, item.Label())
 	}
 	text += fmt.Sprintf(`
 [green::b]%s:[-::-]
   [white]Esc[-]       %s
   [white]Tab[-]       %s
   [white]Ctrl+R[-]    %s
-  [white]:[-]         %s
+  [white]: / Ctrl+P[-] %s
   [white]Ctrl+C/Q[-]  %s
   [white]? / F12[-]   %s
 
@@ -79,11 +81,14 @@ func NewHelpPage(pageInfo []ui.PageInfo) tview.Primitive {
 		SetDynamicColors(true).
 		SetScrollable(true).
 		SetTextAlign(tview.AlignLeft).
-		SetText(buildHelpText(pageInfo))
+		SetText(ui.AdaptTags(buildHelpText(pageInfo)))
 
+	textView.SetBackgroundColor(ui.ThemeBgColor)
+	textView.SetTextColor(ui.ThemeTextColor)
 	textView.SetBorder(true).
 		SetTitle(fmt.Sprintf(" %s ", i18n.T("help.title"))).
 		SetTitleAlign(tview.AlignCenter).
+		SetTitleColor(ui.ThemeTitleColor).
 		SetBorderColor(ui.ThemeBorderColor)
 
 	innerFlex := tview.NewFlex().SetDirection(tview.FlexRow).

@@ -58,6 +58,24 @@ var ruleTypes = []string{
 	"MATCH", "DST-PORT", "SRC-PORT",
 }
 
+// ApplyTheme reapplies the active theme palette across the rules page and its dialogs.
+func (r *RulesPage) ApplyTheme() {
+	components.ApplyThemeTree(r.Flex)
+	if r.addForm != nil {
+		components.ApplyThemeTree(r.addForm)
+	}
+	if r.moveToForm != nil {
+		components.ApplyThemeTree(r.moveToForm)
+	}
+	if r.pasteImportForm != nil {
+		components.ApplyThemeTree(r.pasteImportForm)
+	}
+	if r.statusText != nil {
+		components.StyleStatusLine(r.statusText)
+	}
+	r.updateTable()
+}
+
 // NewRulesPage creates a new rules page
 func NewRulesPage(ruleService ...*service.RuleService) *RulesPage {
 	var svc *service.RuleService
@@ -784,15 +802,15 @@ func (r *RulesPage) updateTable() {
 		visibleCount++
 		if row <= maxDisplayRows {
 			idxCell := tview.NewTableCell(strconv.Itoa(idx + 1)).
-				SetTextColor(tcell.ColorGray).
+				SetTextColor(ui.ThemeMutedTextColor).
 				SetAlign(tview.AlignCenter)
 			typeCell := tview.NewTableCell(rule.Type).
-				SetTextColor(tcell.ColorWhite).
+				SetTextColor(ui.ThemeTextColor).
 				SetAlign(tview.AlignCenter)
 			payloadCell := tview.NewTableCell(rule.Payload).
-				SetTextColor(tcell.ColorWhite)
+				SetTextColor(ui.ThemeTextColor)
 			proxyCell := tview.NewTableCell(rule.Proxy).
-				SetTextColor(tcell.ColorGray).
+				SetTextColor(ui.ThemeMutedTextColor).
 				SetAlign(tview.AlignCenter)
 
 			r.table.SetCell(row, 0, idxCell)

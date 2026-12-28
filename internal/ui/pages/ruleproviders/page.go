@@ -66,6 +66,23 @@ type Page struct {
 	pasteImportForm *tview.Flex
 }
 
+// ApplyTheme reapplies the active theme palette to the rule providers page.
+func (p *Page) ApplyTheme() {
+	components.ApplyThemeTree(p.Flex)
+	if p.importForm != nil {
+		components.ApplyThemeTree(p.importForm)
+	}
+	if p.pasteImportForm != nil {
+		components.ApplyThemeTree(p.pasteImportForm)
+	}
+	if p.subList != nil {
+		components.StyleSelectableList(p.subList)
+	}
+	if p.status != nil {
+		components.StyleStatusLine(p.status)
+	}
+}
+
 func NewPage(providerService ...*service.ProviderService) *Page {
 	var svc *service.ProviderService
 	if len(providerService) > 0 {

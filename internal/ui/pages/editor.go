@@ -160,8 +160,27 @@ func (e *EditorPage) updateTabBar() {
 	// Add hint
 	sb.WriteString("  [gray](Tab / Shift+Tab to switch)[-]")
 
-	e.tabBar.SetText(sb.String())
+	e.tabBar.SetText(ui.AdaptTags(sb.String()))
 	e.tabBar.Highlight()
+}
+
+// ApplyTheme reapplies theme colors to the editor tab bar, container, and sub-pages.
+func (e *EditorPage) ApplyTheme() {
+	e.SetBackgroundColor(ui.ThemeBgColor)
+	if e.tabBar != nil {
+		e.tabBar.SetBackgroundColor(ui.ThemeBgColor)
+		e.tabBar.SetTextColor(ui.ThemeTextColor)
+	}
+	if e.proxyGroups != nil {
+		e.proxyGroups.ApplyTheme()
+	}
+	if e.rules != nil {
+		e.rules.ApplyTheme()
+	}
+	if e.providers != nil {
+		e.providers.ApplyTheme()
+	}
+	e.updateTabBar()
 }
 
 func (e *EditorPage) getActivePage() ActivatablePage {

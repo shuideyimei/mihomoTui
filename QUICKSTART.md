@@ -45,8 +45,10 @@ go run main.go
 # Compile executable
 go build -o mihomoTui .
 
-# Run binary
+# Run binary (with optional CLI overrides)
 ./mihomoTui
+./mihomoTui -u http://127.0.0.1:9090 -s your-secret -t light
+./mihomoTui -u unix:///tmp/mihomo.sock -t dark
 ```
 
 ---
@@ -64,8 +66,8 @@ When launching mihomoTui for the first time:
 ### Step 2: Verify Connection & Switch Modes
 
 Once saved, the header bar will show a green `● Connected` indicator with the core version, and the bottom status bar will display real-time traffic statistics.
-- Press `F1` to view live throughput and memory usage on the **Dashboard**.
-- Press `F2` to enter **Proxies**, where you can press `T` to run batch HTTP latency tests or press `R` (Rule), `G` (Global), or `D` (Direct) to switch proxy modes instantly.
+- Press `F1` to view live traffic sparklines, Top hosts/chains, memory usage, and quick ops on the **Dashboard**.
+- Press `F2` to enter **Proxies**, press `Space` for batch latency tests, `R` for single-node re-test, `S` to sort by delay/name, and `U` to hide timed-out nodes.
 
 ---
 
@@ -74,15 +76,15 @@ Once saved, the header bar will show a green `● Connected` indicator with the 
 | Shortcut | Destination / Feature | Description |
 |:---|:---|:---|
 | `F1` / `Alt+1` | **Dashboard** | View throughput, memory usage, active connections, and toggle TUN / Allow LAN |
-| `F2` / `Alt+2` | **Proxies** | Browse proxy groups and nodes, press `T` for latency speed tests, `/` to filter |
-| `F3` / `Alt+3` | **Connections** | Inspect live connections, press `D` to close one, `C` to close all, `Space` to pause |
-| `F4` / `Alt+4` | **Logs** | Stream real-time logs with level filters (Debug/Info/Warn/Error), `Space` to pause |
+| `F2` / `Alt+2` | **Proxies** | Browse groups/nodes, `Space` group test, `R` node test, `S` sort, `U` hide timeout, `/` filter |
+| `F3` / `Alt+3` | **Connections** | Inspect live connections, `D`/`Del` close one, `X` close all, `S` sort, `C` clear filter, `T` auto-refresh |
+| `F4` / `Alt+4` | **Logs** | Stream real-time logs with level filters, search highlight, `E` export, `g/G` top/bottom, `Space` pause |
 | `F5` / `Alt+5` | **Profiles** | Discover and hot-switch active configuration profiles; in-TUI YAML text editor |
 | `F6` / `Alt+6` | **Subscriptions** | Import proxy subscriptions from remote URLs or local files with traffic stats |
 | `F7` / `Alt+7` | **Config Editor** | Unified configuration editor: press `Tab` between **Proxy Groups**, **Rules**, **Providers** |
-| `F8` / `Alt+8` | **Settings** | Configure API endpoints and switch UI language (zh/en) dynamically without restart |
-| `:` | **Command Palette** | Open quick fuzzy-search modal to jump to any page or feature |
-| `?` / `F12` | **Help Center** | Open interactive keyboard shortcut guide |
+| `F8` / `Alt+8` | **Settings** | Configure API endpoints, switch **Dark / Light** theme and **zh / en** language without restart |
+| `:` / `：` / `Ctrl+P` | **Command Palette** | Jump to pages, switch modes, flush caches, restart core, run DNS lookup, switch endpoints/theme |
+| `?` / `？` / `F12` | **Help Center** | Open interactive keyboard shortcut guide |
 | `Esc` | **Sidebar Navigation** | Exit input focus and return to the left navigation sidebar |
 | `Tab` / `Shift+Tab`| **Focus Cycling** | Cycle focus between form inputs, tables, and buttons |
 
@@ -98,7 +100,17 @@ File location: `~/.config/mihomoTui/config.json`
     "base_url": "http://127.0.0.1:9090",
     "secret": ""
   },
-  "language": "en"
+  "language": "en",
+  "theme": "dark",
+  "delay_test_url": "http://www.gstatic.com/generate_204",
+  "delay_timeout": 3000,
+  "endpoints": [
+    {
+      "name": "local-unix",
+      "base_url": "unix:///tmp/mihomo.sock",
+      "secret": ""
+    }
+  ]
 }
 ```
 

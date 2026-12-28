@@ -45,8 +45,10 @@ go run main.go
 # 编译生成可执行文件
 go build -o mihomoTui .
 
-# 启动运行
+# 启动运行（可选 CLI 覆盖参数）
 ./mihomoTui
+./mihomoTui -u http://127.0.0.1:9090 -s your-secret -t light
+./mihomoTui -u unix:///tmp/mihomo.sock -t dark
 ```
 
 ---
@@ -64,8 +66,8 @@ go build -o mihomoTui .
 ### 步骤 2：验证连接与模式切换
 
 配置保存后，顶部标题栏将变为绿色连接状态 `● 已连接` 并显示 Mihomo 核心版本号；底部状态栏将展示实时上/下行速率与当前模式。
-- 在任意界面按 `F1` 回到 **仪表盘** 监控流量与内存。
-- 按 `F2` 进入 **代理** 页面，按 `T` 键可对当前节点或分组进行批量 HTTP Ping 延迟测速；按 `R`（Rule）、`G`（Global）、`D`（Direct）即可一键切换运行模式。
+- 在任意界面按 `F1` 回到 **仪表盘** 监控实时流量曲线、Top 域名/链路、内存占用与快捷运维操作。
+- 按 `F2` 进入 **代理** 页面，按 `Space` 全组测速、按 `R` 单节点测速、按 `S` 按延迟/名称排序、按 `U` 隐藏超时节点。
 
 ---
 
@@ -74,15 +76,15 @@ go build -o mihomoTui .
 | 快捷键 | 页面 / 功能 | 核心操作说明 |
 |:---|:---|:---|
 | `F1` / `Alt+1` | **仪表盘 (Dashboard)** | 监控上下行流量、系统内存、连接数，一键切换 TUN 模式与 Allow LAN |
-| `F2` / `Alt+2` | **代理 (Proxies)** | 浏览代理组与节点表格，按 `T` 测速，按 `/` 模糊搜索过滤 |
-| `F3` / `Alt+3` | **连接 (Connections)** | 监控活跃连接，按 `D` 阻断单条连接，按 `C` 关闭全部连接，按 `Space` 暂停/恢复 |
-| `F4` / `Alt+4` | **日志 (Logs)** | 实时 SSE 日志流展示，按级别过滤（Debug/Info/Warn/Error），按 `Space` 暂停 |
+| `F2` / `Alt+2` | **代理 (Proxies)** | `Space` 全组测速、`R` 单节点测速、`S` 排序、`U` 隐藏超时、`h/l` 切换焦点、`/` 搜索 |
+| `F3` / `Alt+3` | **连接 (Connections)** | `D`/`Del` 关单条、`X` 全部关闭、`S` 排序、`C` 清筛选、`T` 自动刷新、`/` 搜索 |
+| `F4` / `Alt+4` | **日志 (Logs)** | SSE 实时日志、级别过滤、搜索高亮、`E` 导出日志、`g/G` 跳顶/跳底、`Space` 暂停 |
 | `F5` / `Alt+5` | **配置文件 (Profiles)** | 发现并切换运行配置、新建配置，内置在线 YAML 编辑器（带防丢退出保护） |
 | `F6` / `Alt+6` | **订阅管理 (Subscriptions)**| 输入订阅链接或本地文件一键导入，智能解析节点与剩余流量信息 |
 | `F7` / `Alt+7` | **配置编辑器 (Editor)** | 聚合配置编辑器，按 `Tab` 在 **代理组**、**路由规则**、**规则提供者** 间切换 |
-| `F8` / `Alt+8` | **系统设置 (Settings)** | 修改 API Endpoint / Secret，一键切换中文/英文（无需重启即时刷新） |
-| `:` | **命令面板 (Command Palette)**| 唤起快速搜索输入框，模糊匹配直达任意功能与页面 |
-| `?` / `F12` | **帮助中心 (Help)** | 唤起全局交互快捷键指南弹窗 |
+| `F8` / `Alt+8` | **系统设置 (Settings)** | 修改 API Endpoint / Secret，免重启实时切换 **深色/浅色主题** 与 **中文/英文** |
+| `:` / `：` / `Ctrl+P` | **命令面板 (Command Palette)**| 页面跳转、模式切换、清缓存、重启核心、DNS 查询、多端点与主题切换 |
+| `?` / `？` / `F12` | **帮助中心 (Help)** | 唤起全局交互快捷键指南弹窗 |
 | `Esc` | **返回导航** | 退出输入状态，将焦点返回到左侧导航栏 |
 | `Tab` / `Shift+Tab`| **焦点切换** | 在当前页面的表单、表格与按钮之间循环切换焦点 |
 
@@ -98,7 +100,17 @@ go build -o mihomoTui .
     "base_url": "http://127.0.0.1:9090",
     "secret": ""
   },
-  "language": "zh"
+  "language": "zh",
+  "theme": "dark",
+  "delay_test_url": "http://www.gstatic.com/generate_204",
+  "delay_timeout": 3000,
+  "endpoints": [
+    {
+      "name": "local-unix",
+      "base_url": "unix:///tmp/mihomo.sock",
+      "secret": ""
+    }
+  ]
 }
 ```
 

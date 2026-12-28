@@ -20,22 +20,22 @@
 
 ## 🌟 Key Features
 
-- 🖥️ **Modern Desktop-Grade TUI** — Built on [tview](https://github.com/rivo/tview) with responsive flex layouts, smooth focus management, full mouse interactions, and rich 256-color / TrueColor support.
-- 🌐 **Proxy & Node Management** — Real-time display of proxy providers, proxy groups, and individual nodes with batch HTTP ping latency benchmarking, instant proxy selection, and live fuzzy filtering (`/`).
-- ⚡ **Core Mode & Status Control** — One-key instant toggling of `Rule`, `Global`, and `Direct` proxy modes, with TUN mode and Allow LAN sharing controls and live status bar updates.
-- 📊 **Real-time Monitoring & Dashboard** — Live traffic metrics (upload/download speed meters), memory usage monitoring (Inuse / OS Limit), active connection counter, and core health indicator.
-- 🔗 **Active Connections Inspector** — View all active TCP and UDP connections with full metadata (source/destination IP, ports, matched rule chains, transferred traffic, duration), keyword search filtering, single-connection termination, and batch close-all.
-- 📝 **Live Streamed Logs** — Capture live Mihomo system logs via Server-Sent Events (SSE), with real-time level filtering (`debug`, `info`, `warning`, `error`), scroll tracking, and pause/resume capabilities.
+- 🖥️ **Modern Desktop-Grade TUI** — Built on [tview](https://github.com/rivo/tview) with responsive flex layouts, **Dark / Light dual themes** with instant runtime switching (`F8` / Command Palette / `-t dark|light`), smooth focus management, and full mouse support.
+- 🌐 **Proxy & Node Management** — Real-time display of proxy providers, groups, and nodes with batch HTTP latency testing (`Space`), single-node re-test (`R`), latency/name sorting (`S`), hide-timeout filtering (`U`), semantic latency coloring, Vim `h/l` navigation, configurable test URL/timeout, and live search filtering (`/`).
+- ⚡ **Core Mode & Quick Ops Control** — One-key toggling of `Rule`, `Global`, and `Direct` modes, `Allow LAN` and `TUN` controls, plus one-click maintenance operations (`Flush FakeIP`, `Flush DNS`, `Close All Connections`, `Restart Core`).
+- 📊 **Real-time Dashboard & Sparklines** — Live Unicode traffic sparklines (`↑`/`↓`), peak & session totals, memory usage (Inuse / OS Limit), TCP/UDP breakdown, Top 3 hosts & proxy chains, and auto-reconnecting core health indicator (10s interval).
+- 🔗 **Active Connections Inspector** — View active TCP/UDP connections with full metadata, keyword search (`/`), download/upload/host sorting (`S`), aggregate traffic summary, single-connection termination (`D`/`Del`), and batch close-all via `DELETE /connections` (`X`).
+- 📝 **Live Streamed Logs** — Stream Mihomo logs via SSE with level filtering (`debug`, `info`, `warning`, `error`), non-destructive search highlighting, pause/resume (`Space`), plain-text export (`E`), Vim `g/G` scrolling, and clear (`C`).
 - 🗂️ **Profile Management (Profiles)** — Multi-profile discovery across common system paths, hot-switching active profiles on the fly with automatic core reloading, and an in-TUI text editor for direct YAML edits with unsaved-change protection.
 - 📥 **Universal Subscription Management** — Import proxy subscriptions from remote URLs or local files with built-in format auto-detection for **Clash/Mihomo YAML**, **Surge**, **Base64**, **V2Ray (vmess)**, **Shadowsocks (ss)**, **Trojan**, **Hysteria2 (hy2)**, and plain-text proxy lists, complete with UserInfo bandwidth/expiration extraction.
 - 🛠️ **Unified Configuration Editor (Editor)** — Seamlessly switch across three core submodules via `Tab` / `Shift+Tab`:
   - **Proxy Groups**: Visual CRUD management for `select`, `url-test`, `fallback`, and `load-balance` groups with regex node filtering and custom health check URLs/intervals.
   - **Routing Rules**: View, add (DOMAIN, DOMAIN-SUFFIX, IP-CIDR, GEOIP, GEOSITE, RULE-SET, MATCH, etc.), edit, delete, reorder (`Alt+↑`/`Alt+↓`/`M` move-to), and batch paste-import rules.
   - **Rule Providers**: Manage behavioral rule-sets (`domain`, `ipcidr`, `classical`) from HTTP or local paths with automatic update intervals and batch import presets.
-- ⚙️ **Unified System & API Settings** — Configure external-controller API endpoints and secrets with dynamic **i18n** language switching (`zh` / `en`) that updates the entire UI without requiring a restart.
-- 🚀 **Command Palette** — Press `:` on any page to open a Sublime/VSCode-like fuzzy search modal for instant page jumping and command access.
-- ❓ **Interactive Help Center** — Press `?` or `F12` anywhere to display a full-screen hotkey cheatsheet overlay.
-- 🛡️ **Atomic & Safe File Persistence** — All configuration modifications use atomic file operations preserving Unix UID/GID permissions, backed by anti-SSRF protections.
+- ⚙️ **Unified System & API Settings** — Configure external-controller API endpoints and secrets, switch between **Dark / Light** themes and **zh / en** languages dynamically without restarting, and manage CLI overrides (`-u/--url`, `-s/--secret`, `-t/--theme`).
+- 🚀 **Action Command Palette** — Press `:`, `：`, or `Ctrl+P` anywhere to jump across pages, switch proxy modes, flush FakeIP/DNS caches, restart core, run inline **DNS Lookup**, switch saved controller endpoints, or toggle theme/language.
+- ❓ **Interactive Help Center** — Press `?`, `？`, or `F12` anywhere to display a full-screen hotkey cheatsheet overlay.
+- 🛡️ **Atomic Persistence & FIFO UI Dispatcher** — Atomic file writes preserving Unix UID/GID permissions, anti-SSRF protections, and a batched FIFO UI update dispatcher preventing race conditions and goroutine storms.
 
 ---
 
@@ -94,12 +94,18 @@
   </tr>
   <tr>
     <td align="center" width="50%">
-      <strong>11. Command Palette (:)</strong><br>
+      <strong>11. Command Palette (: / Ctrl+P)</strong><br>
       <img src="picture/11-palette.png" alt="Command Palette" width="100%">
     </td>
     <td align="center" width="50%">
       <strong>12. Help & Keybindings (? / F12)</strong><br>
       <img src="picture/12-help.png" alt="Help" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <strong>13. Light Theme (<code>-t light</code> / Runtime Switch)</strong><br>
+      <img src="picture/13-light-theme.png" alt="Light Theme Dashboard" width="70%">
     </td>
   </tr>
 </table>
@@ -120,8 +126,8 @@
 | `F6` / `Alt+6` / `Ctrl+6` | **Subscriptions** | Import subscriptions from remote URLs or local files |
 | `F7` / `Alt+7` / `Ctrl+7` | **Config Editor** | Unified editor for Proxy Groups, Rules, and Rule Providers |
 | `F8` / `Alt+8` / `Ctrl+8` | **Settings** | Configure API endpoints and switch UI language (zh/en) |
-| `:` | **Command Palette** | Open quick fuzzy-search page navigation modal |
-| `?` / `F12` | **Help Center** | Open/close interactive shortcut cheatsheet |
+| `:` / `：` / `Ctrl+P` | **Command Palette** | Open quick fuzzy-search modal for pages, core ops, DNS lookup, endpoints, and theme/language |
+| `?` / `？` / `F12` | **Help Center** | Open/close interactive shortcut cheatsheet |
 | `Esc` | **Focus Navigation** | Return focus from inputs to the navigation sidebar |
 | `Tab` / `Shift+Tab` | **Cycle Focus / Subtabs** | Cycle between UI widgets, or switch subtabs in Editor |
 | `Ctrl+C` / `Ctrl+Q` | **Quit** | Gracefully exit application |
@@ -143,20 +149,35 @@
 <details>
 <summary><strong>🔹 Proxies Page Shortcuts</strong></summary>
 
-- `T`: Trigger HTTP ping latency speed test on active group or node
-- `R`: Switch proxy mode to Rule
-- `G`: Switch proxy mode to Global
-- `D`: Switch proxy mode to Direct
-- `/`: Focus proxy node search filter
+- `Space`: Run batch HTTP latency test on the active proxy group
+- `R`: Test latency for the selected node
+- `S`: Cycle node sort order (`Default` → `Delay ↑` → `Name ↑`)
+- `U`: Toggle hiding timed-out nodes
+- `h` / `l` (or `←` / `→`): Switch focus between proxy groups and node list
+- `/`: Focus proxy node search filter (`Esc` clears and returns to node list)
+- `Enter`: Switch active node in the selected group
 </details>
 
 <details>
 <summary><strong>🔹 Connections Page Shortcuts</strong></summary>
 
-- `D`: Close the selected connection
-- `C` / `Shift+D`: Close all active connections
-- `/`: Search connection by host, destination IP, or rule name
-- `Space`: Pause / resume live connection auto-refresh
+- `D` / `Del`: Close the selected connection
+- `X` / `Ctrl+X`: Close all active connections (`DELETE /connections`, with confirmation)
+- `S`: Cycle sort order (`Default` → `Download ↓` → `Upload ↓` → `Host ↑`)
+- `/`: Search connection by host, destination IP, rule, chain, or process
+- `C`: Clear active search filter
+- `T`: Toggle live connection auto-refresh
+- `F5` / `Ctrl+R`: Refresh connections immediately
+</details>
+
+<details>
+<summary><strong>🔹 Logs Page Shortcuts</strong></summary>
+
+- `/`: Focus log search filter (with non-destructive match highlighting)
+- `Space`: Pause / resume live log streaming
+- `E`: Export buffered logs to `~/.config/mihomoTui/logs-export-*.log`
+- `g` / `G`: Jump to top / bottom of log view
+- `C`: Clear log buffer
 </details>
 
 ---
@@ -184,8 +205,12 @@ Download the latest release archive for your platform from [GitHub Releases](htt
 
 ```bash
 # Example for macOS (Apple Silicon)
-tar -zxvf mihomoTui_v0.1.0_darwin_arm64.tar.gz
+tar -zxvf mihomoTui_v0.2.0_darwin_arm64.tar.gz
 ./mihomoTui
+
+# Optional CLI overrides (do not overwrite config.json)
+./mihomoTui -u http://127.0.0.1:9090 -s your-secret -t light
+./mihomoTui -u unix:///tmp/mihomo.sock -t dark
 ```
 
 ### Method 3: Build from Source

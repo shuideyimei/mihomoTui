@@ -20,22 +20,22 @@
 
 ## 🌟 核心特性
 
-- 🖥️ **现代终端 UI 设计** — 基于 [tview](https://github.com/rivo/tview) 构建，支持响应式布局、平滑焦点切换、完备鼠标交互与 256 色 / TrueColor 高清显示。
-- 🌐 **代理节点与测速管理** — 实时展示代理提供者（Providers）、代理分组（Groups）与节点表格，支持批量 HTTP Ping 延迟测试、快速节点切换及关键词实时过滤（`/`）。
-- ⚡ **模式与核心状态切换** — 顶部及状态栏一键即时切换 `Rule`（规则）、`Global`（全局）、`Direct`（直连）代理模式，支持 TUN 模式与 Allow LAN 局域网共享切换。
-- 📊 **系统监控与仪表盘** — 实时可视化上下行速率波动、系统内存占用（Inuse / OS Limit）、活跃连接计数与核心版本状态。
-- 🔗 **活跃连接实时监控** — 查看所有 TCP / UDP 连接元数据（源/目标 IP、端口、匹配规则链、传输流量与持续时间），支持关键词快速搜索、单个连接强行阻断与一键关闭全部连接。
-- 📝 **实时日志流式过滤** — SSE 实时流式捕获 Mihomo 运行日志，支持日志等级（`debug`, `info`, `warning`, `error`）筛选、滚动跟踪与实时暂停/继续。
+- 🖥️ **现代终端 UI 设计** — 基于 [tview](https://github.com/rivo/tview) 构建，支持响应式布局、**黑 / 白双主题**（`F8` / 命令面板 / `-t dark|light` 免重启实时切换）、平滑焦点切换与完备鼠标交互。
+- 🌐 **代理节点与测速管理** — 实时展示代理提供者、代理组与节点表格，支持全组测速（`Space`）、单节点测速（`R`）、延迟/名称排序（`S`）、隐藏超时节点（`U`）、红黄绿语义延迟着色、Vim `h/l` 左右切换、可配置测速 URL/超时及实时搜索（`/`）。
+- ⚡ **模式与核心运维控制** — 一键切换 `Rule`、`Global`、`Direct` 模式及 `Allow LAN` / `TUN` 开关，仪表板内置快捷运维（清理 FakeIP / DNS 缓存、断开全部连接、重启核心）。
+- 📊 **系统监控与流量曲线** — 实时绘制 Unicode 上下行流量趋势图（Sparkline）、峰值/累计流量、内存占用（Inuse / OS Limit）、TCP/UDP 统计与 Top 3 域名/链路，顶部状态栏每 10 秒自动健康检测。
+- 🔗 **活跃连接实时监控** — 查看 TCP/UDP 连接元数据，支持关键词搜索（`/`）、按下载/上传/域名排序（`S`）、流量汇总、关闭单连接（`D`/`Del`）及调用 `DELETE /connections` 一键全关（`X`）。
+- 📝 **实时日志流式过滤** — SSE 实时捕获 Mihomo 日志，支持级别筛选（`debug`/`info`/`warning`/`error`）、不破坏颜色标签的搜索高亮、暂停/继续（`Space`）、导出纯文本日志（`E`）、`g/G` 跳顶/跳底与清空（`C`）。
 - 🗂️ **多配置文件管理 (Profiles)** — 智能发现本地多份配置，支持即时无缝切换激活、新建、备份与内置编辑器在线编辑 YAML 文件（带未保存防丢保护）。
 - 📥 **全能订阅导入与转换** — 支持从 Remote URL 或本地文件一键导入，兼容 **Clash/Mihomo YAML**、**Surge**、**Base64**、**V2Ray (vmess)**、**Shadowsocks (ss)**、**Trojan**、**Hysteria2 (hy2)** 及纯文本代理列表，自动解析提取 UserInfo 流量剩余与过期时间。
 - 🛠️ **统一配置编辑器 (Editor)** — 在单个页面内通过 `Tab` / `Shift+Tab` 极速切换三大核心子模块：
   - **代理组 (Proxy Groups)**：可视化增删改查 `select`、`url-test`、`fallback`、`load-balance` 策略组，支持正则过滤节点与自定义健康检查。
   - **路由规则 (Rules)**：查看、新增（DOMAIN, DOMAIN-SUFFIX, IP-CIDR, GEOIP, GEOSITE, RULE-SET, MATCH 等）、删除、上下调整顺序（`Alt+↑`/`Alt+↓`/`M` 移动至指定位置）及批量粘贴导入。
   - **规则集提供者 (Rule Providers)**：管理 HTTP / 本地行为规则集（`domain`, `ipcidr`, `classical`），支持定时自动更新与预设快速导入。
-- ⚙️ **统一系统与 API 设置** — 支持配置外部控制器 API Endpoint / Secret，内置 **中 / 英文 (i18n)** 动态热切换，无需重启即时刷新全局 UI。
-- 🚀 **命令面板 (Command Palette)** — 任意页面轻按 `:` 键唤起快速搜索面板，支持模糊搜索页面与命令直达。
-- ❓ **快捷键速查中心** — 任意页面按 `?` 或 `F12` 弹出全屏快捷键帮助与操作指南。
-- 🛡️ **原子级安全存储** — 所有配置文件写入均采用原子替换（Unix UID/GID 权限保留机制），内建防 SSRF 安全防护。
+- ⚙️ **统一系统与 API 设置** — 配置外部控制器地址与密钥，支持 **深色/浅色主题** 与 **中/英文 (i18n)** 免重启热切换，以及 CLI 覆盖参数（`-u/--url`、`-s/--secret`、`-t/--theme`）。
+- 🚀 **增强型命令面板** — 任意页面按 `:`、全角 `：` 或 **`Ctrl+P`**（不受中文输入法与表单焦点影响）唤起命令面板，支持页面跳转、切换模式、清缓存、重启核心、**内联 DNS 查询诊断**、**多端点保存/切换**、主题与语言切换。
+- ❓ **快捷键速查中心** — 任意页面按 `?`、`？` 或 `F12` 弹出全屏快捷键帮助弹窗。
+- 🛡️ **原子存储与 FIFO 调度** — 原子写入保留 Unix UID/GID 权限、防 SSRF 保护，以及批量 FIFO UI 线程调度器，杜绝高频刷新乱序与 goroutine 泛滥。
 
 ---
 
@@ -94,12 +94,18 @@
   </tr>
   <tr>
     <td align="center" width="50%">
-      <strong>11. 命令面板 (Command Palette - :)</strong><br>
+      <strong>11. 命令面板 (Command Palette - : / Ctrl+P)</strong><br>
       <img src="picture/11-palette.png" alt="Command Palette" width="100%">
     </td>
     <td align="center" width="50%">
       <strong>12. 快捷键帮助中心 (Help - ? / F12)</strong><br>
       <img src="picture/12-help.png" alt="Help" width="100%">
+    </td>
+  </tr>
+  <tr>
+    <td align="center" colspan="2">
+      <strong>13. 浅色主题 (Light Theme - <code>-t light</code> / 实时切换)</strong><br>
+      <img src="picture/13-light-theme.png" alt="Light Theme Dashboard" width="70%">
     </td>
   </tr>
 </table>
@@ -120,8 +126,8 @@
 | `F6` / `Alt+6` / `Ctrl+6` | **订阅** | 订阅链接/本地文件导入与更新 |
 | `F7` / `Alt+7` / `Ctrl+7` | **配置编辑** | 聚合编辑代理组、路由规则与规则提供者 |
 | `F8` / `Alt+8` / `Ctrl+8` | **系统设置** | API Endpoint 设置与中英语言切换 |
-| `:` | **命令面板** | 快速模糊搜索任意页面或功能 |
-| `?` / `F12` | **帮助中心** | 显示 / 关闭快捷键指南弹窗 |
+| `:` / `：` / `Ctrl+P` | **命令面板** | 唤起动作与导航面板（模式切换、清缓存、DNS 查询、多端点、主题/语言） |
+| `?` / `？` / `F12` | **帮助中心** | 显示 / 关闭快捷键指南弹窗 |
 | `Esc` | **焦点返回** | 将焦点退出当前输入并返回左侧导航栏 |
 | `Tab` / `Shift+Tab` | **切换焦点 / 子标签** | 在页面控件间切换，或在配置编辑器子标签间切换 |
 | `Ctrl+C` / `Ctrl+Q` | **退出** | 优雅退出应用程序 |
@@ -143,20 +149,35 @@
 <details>
 <summary><strong>🔹 代理页面 (Proxies) 快捷键</strong></summary>
 
-- `T`：对当前选中代理组或节点发起延迟测速
-- `R`：切换为 Rule 规则模式
-- `G`：切换为 Global 全局模式
-- `D`：切换为 Direct 直连模式
-- `/`：快速搜索过滤代理节点
+- `Space`：对当前选中代理组发起批量延迟测速
+- `R`：对当前选中节点发起单节点测速
+- `S`：切换排序方式（`默认` → `延迟↑` → `名称↑`）
+- `U`：隐藏 / 显示超时节点
+- `h` / `l`（或 `←` / `→`）：在代理组列表与节点列表间切换焦点
+- `/`：聚焦节点搜索框（`Esc` 清空并返回节点列表）
+- `Enter`：切换当前代理组的选中节点
 </details>
 
 <details>
 <summary><strong>🔹 活跃连接页面 (Connections) 快捷键</strong></summary>
 
-- `D`：关闭选中的单个连接
-- `C` / `Shift+D`：关闭全部活跃连接
-- `/`：快速搜索主机名、IP 或规则名
-- `Space`：暂停 / 恢复实时连接列表自动刷新
+- `D` / `Del`：关闭选中的单个连接
+- `X` / `Ctrl+X`：关闭全部活跃连接（`DELETE /connections`，带确认弹窗）
+- `S`：切换排序方式（`默认` → `下载↓` → `上传↓` → `域名↑`）
+- `/`：搜索主机名、目标 IP、规则、链路或进程路径
+- `C`：清空当前搜索筛选
+- `T`：开启 / 关闭自动刷新
+- `F5` / `Ctrl+R`：立即刷新连接列表
+</details>
+
+<details>
+<summary><strong>🔹 实时日志页面 (Logs) 快捷键</strong></summary>
+
+- `/`：聚焦日志搜索框（不破坏 tview 颜色标签的关键词高亮）
+- `Space`：暂停 / 恢复实时日志流
+- `E`：导出日志至 `~/.config/mihomoTui/logs-export-*.log`
+- `g` / `G`：滚动到顶部 / 底部
+- `C`：清空日志缓冲区
 </details>
 
 ---
@@ -184,8 +205,12 @@ mihomoTui
 
 ```bash
 # 以 macOS (Apple Silicon) 为例
-tar -zxvf mihomoTui_v0.1.0_darwin_arm64.tar.gz
+tar -zxvf mihomoTui_v0.2.0_darwin_arm64.tar.gz
 ./mihomoTui
+
+# 可选 CLI 启动参数（仅覆盖本次运行，不修改 config.json）
+./mihomoTui -u http://127.0.0.1:9090 -s your-secret -t light
+./mihomoTui -u unix:///tmp/mihomo.sock -t dark
 ```
 
 ### 方式 3：源码克隆构建

@@ -19,6 +19,12 @@ var (
 func main() {
 	versionFlag := flag.Bool("version", false, "Print application version and exit")
 	shortVersionFlag := flag.Bool("v", false, "Print application version and exit (short)")
+	urlFlag := flag.String("url", "", "Override Mihomo controller API URL (e.g. http://127.0.0.1:9090 or unix:///path/to.sock)")
+	shortURLFlag := flag.String("u", "", "Override Mihomo controller API URL (short)")
+	secretFlag := flag.String("secret", "", "Override Mihomo controller API secret")
+	shortSecretFlag := flag.String("s", "", "Override Mihomo controller API secret (short)")
+	themeFlag := flag.String("theme", "", "Override UI color theme (dark, light)")
+	shortThemeFlag := flag.String("t", "", "Override UI color theme (short)")
 
 	flag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "%s - Terminal UI client for Mihomo proxy\n\n", appName)
@@ -35,6 +41,20 @@ func main() {
 		return
 	}
 
+	// Resolve short/long override flags
+	overrideURL := *urlFlag
+	if overrideURL == "" {
+		overrideURL = *shortURLFlag
+	}
+	overrideSecret := *secretFlag
+	if overrideSecret == "" {
+		overrideSecret = *shortSecretFlag
+	}
+	overrideTheme := *themeFlag
+	if overrideTheme == "" {
+		overrideTheme = *shortThemeFlag
+	}
+
 	// Initialize application logging
 	shutdownLog := api.InitLogging()
 	defer shutdownLog()
@@ -44,6 +64,7 @@ func main() {
 		utils.GetEnvWithDefault("APP_NAME", appName),
 		utils.GetEnvWithDefault("APP_VERSION", appVersion),
 	)
+	app.SetOverrides(overrideURL, overrideSecret, overrideTheme)
 
 	// Initialize the application
 	if err := app.Initialize(); err != nil {

@@ -7,14 +7,19 @@ import (
 
 // handleGlobalKeys handles global keyboard shortcuts
 func (a *App) handleGlobalKeys(event *tcell.EventKey) *tcell.EventKey {
-	if event.Key() == tcell.KeyCtrlC ||
+	if event.Key() == tcell.KeyCtrlC || event.Key() == tcell.KeyCtrlQ ||
 		(event.Modifiers()&tcell.ModCtrl != 0 && (event.Rune() == 'q' || event.Rune() == 'Q')) {
 		a.Stop()
 		return nil
 	}
 
+	isQuestionMark := event.Rune() == '?' || event.Rune() == '？' ||
+		(event.Key() == tcell.KeyRune && event.Rune() == '/' && event.Modifiers()&tcell.ModShift != 0)
+	isColon := event.Rune() == ':' || event.Rune() == '：' ||
+		(event.Key() == tcell.KeyRune && event.Rune() == ';' && event.Modifiers()&tcell.ModShift != 0)
+
 	if a.showingHelp {
-		if event.Key() == tcell.KeyEscape || event.Key() == tcell.KeyF12 || event.Rune() == '?' {
+		if event.Key() == tcell.KeyEscape || event.Key() == tcell.KeyF12 || isQuestionMark {
 			a.hideHelp()
 			return nil
 		}
@@ -22,8 +27,18 @@ func (a *App) handleGlobalKeys(event *tcell.EventKey) *tcell.EventKey {
 	}
 
 	if a.showingPalette {
-		if event.Key() == tcell.KeyEscape {
+		if event.Key() == tcell.KeyEscape || event.Key() == tcell.KeyCtrlP {
 			a.hideCommandPalette()
+			return nil
+		}
+		return event
+	}
+
+	// Ctrl+P opens the command palette even inside forms/inputs (unless a Modal is open)
+	// and is unaffected by Chinese IME full-width punctuation.
+	if event.Key() == tcell.KeyCtrlP {
+		if _, isModal := a.app.GetFocus().(*tview.Modal); !isModal {
+			a.showCommandPalette()
 			return nil
 		}
 		return event
@@ -37,7 +52,7 @@ func (a *App) handleGlobalKeys(event *tcell.EventKey) *tcell.EventKey {
 	}
 
 	// Inputs, forms, drop-downs, and dialogs own their keys before global
-	// navigation. This prevents ?, Esc, and function keys from interrupting edits.
+	// navigation. This prevents ?, :, Esc, and function keys from interrupting edits.
 	switch a.app.GetFocus().(type) {
 	case *tview.InputField, *tview.TextArea, *tview.Form, *tview.DropDown, *tview.Modal:
 		// Except we want Esc to exit input fields and go to navbar, unless it's a Modal
@@ -51,19 +66,12 @@ func (a *App) handleGlobalKeys(event *tcell.EventKey) *tcell.EventKey {
 		return event
 	}
 
-	// Check if the event is a rune event (printable character)
-	// ? can come as Rune '?' directly, or as '/' with Shift modifier on some terminals
-	isQuestionMark := event.Rune() == '?'
-	if event.Key() == tcell.KeyRune && event.Rune() == '/' && event.Modifiers()&tcell.ModShift != 0 {
-		isQuestionMark = true
-	}
-
 	if isQuestionMark {
 		a.toggleHelp()
 		return nil
 	}
 
-	if event.Rune() == ':' {
+	if isColon {
 		a.showCommandPalette()
 		return nil
 	}

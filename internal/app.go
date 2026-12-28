@@ -2,6 +2,7 @@ package app
 
 import (
 	"sync"
+	"time"
 
 	"mihomoTui/internal/api"
 	"mihomoTui/internal/config"
@@ -57,10 +58,12 @@ type App struct {
 	currentPage   int
 	pageLifecycle map[string]pages.ActivatablePage
 
-	lifecycleQueue chan lifecycleTransition
-	lifecycleMu    sync.Mutex
-	lifecycleStop  bool
-	stopOnce       sync.Once
+	lifecycleQueue   chan lifecycleTransition
+	lifecycleDone    chan struct{}
+	lifecycleStarted bool
+	lifecycleMu      sync.Mutex
+	lifecycleStop    bool
+	stopOnce         sync.Once
 
 	focusOnNav         bool
 	showingHelp        bool
@@ -69,6 +72,16 @@ type App struct {
 	paletteReturnFocus tview.Primitive
 	appName            string
 	appVersion         string
+	overrideURL        string
+	overrideSecret     string
+	overrideTheme      string
+}
+
+// SetOverrides configures optional CLI overrides applied during Initialize.
+func (a *App) SetOverrides(apiURL, apiSecret, theme string) {
+	a.overrideURL = apiURL
+	a.overrideSecret = apiSecret
+	a.overrideTheme = theme
 }
 
 // NewApp creates a new application instance
@@ -86,6 +99,7 @@ func NewApp(appName, appVersion string) *App {
 		pageInfo:       pageInfo,
 		pageLifecycle:  make(map[string]pages.ActivatablePage),
 		lifecycleQueue: make(chan lifecycleTransition, 64),
+		lifecycleDone:  make(chan struct{}),
 		focusOnNav:     true,
 		appName:        appName,
 		appVersion:     appVersion,
@@ -102,14 +116,26 @@ func (a *App) Initialize() error {
 	// Set application
 	ui.InitUpdater(a.app)
 
-	// Initialize global theme (border colors, etc.)
-	ui.InitTheme()
+	// Initialize global theme (respect CLI override if given)
+	themeID := a.overrideTheme
+	if themeID == "" {
+		themeID = a.configManager.GetTheme()
+	}
+	if !ui.ApplyTheme(themeID) {
+		ui.ApplyTheme("dark")
+	}
 
 	// Initialize language from config
 	i18n.SetLanguage(i18n.Language(a.configManager.GetLanguage()))
 
-	// Initialize API client
+	// Initialize API client (respect CLI overrides without overwriting config file)
 	cfg := a.configManager.GetAPI()
+	if a.overrideURL != "" {
+		cfg.BaseURL = a.overrideURL
+	}
+	if a.overrideSecret != "" {
+		cfg.Secret = a.overrideSecret
+	}
 	api.InitClient(cfg.BaseURL, cfg.Secret)
 
 	a.subMgr = subscription.NewManager()
@@ -120,13 +146,19 @@ func (a *App) Initialize() error {
 	a.providerService = service.NewProviderService(a.yamlDriver, a.subMgr)
 	a.profileService = service.NewProfileService(a.yamlDriver, a.eventBus)
 
-	// Subscribe to language changes for dynamic UI re-render
+	// Subscribe to language and theme changes for dynamic UI re-render
 	a.eventBus.Subscribe(events.TopicLanguageChanged, func(event interface{}) {
 		a.handleLanguageChanged()
+	})
+	a.eventBus.Subscribe(events.TopicThemeChanged, func(_ interface{}) {
+		a.handleThemeChanged()
 	})
 
 	// Initialize UI components
 	a.setupUI()
+	a.lifecycleMu.Lock()
+	a.lifecycleStarted = true
+	a.lifecycleMu.Unlock()
 	go a.runLifecycle()
 
 	// Start initialization tasks
@@ -206,13 +238,16 @@ func (a *App) setupUI() {
 // setupPages initializes all pages
 func (a *App) setupPages() {
 	// Dashboard page
-	dashboardPage := pages.NewDashboardPage()
+	dashboardPage := pages.NewDashboardPage(a.eventBus)
 	dashboardPage.SetInputCapture(dashboardPage.GetInputCapture())
 	a.pages.AddPage("dashboard", dashboardPage, true, true)
 	a.pageLifecycle["dashboard"] = dashboardPage
 
 	// Proxies page
 	proxiesPage := pages.NewProxiesPage(a.eventBus)
+	if a.configManager != nil {
+		proxiesPage.SetDelayTestConfig(a.configManager.GetDelayTestURL(), a.configManager.GetDelayTimeout())
+	}
 	// ProxiesPage sets its own InputCapture internally via initializeNavigation()
 	// which already includes Tab navigation and shortcuts
 	a.pages.AddPage("proxies", proxiesPage, true, false)
@@ -273,7 +308,7 @@ func (a *App) setupLayouts() {
 // basicInitData initializes basic application data.
 // Called via go routine from Initialize() so all calls here are already async.
 func (a *App) basicInitData() {
-	a.header.SetHeaderInfo()
+	a.header.StartMonitoring(a.eventBus)
 	a.statusBar.Active()
 }
 
@@ -326,6 +361,7 @@ func (a *App) enqueueLifecycle(transition lifecycleTransition) {
 }
 
 func (a *App) runLifecycle() {
+	defer close(a.lifecycleDone)
 	for transition := range a.lifecycleQueue {
 		if transition.deactivate != nil {
 			transition.deactivate.Deactivate()
@@ -348,7 +384,12 @@ func (a *App) Run() error {
 // Stop stops the application
 func (a *App) Stop() {
 	a.stopOnce.Do(func() {
-		a.statusBar.Deactivate()
+		if a.header != nil {
+			a.header.Deactivate()
+		}
+		if a.statusBar != nil {
+			a.statusBar.Close()
+		}
 		if a.currentPage >= 0 && a.currentPage < len(a.pageNames) {
 			currentPageName := a.pageNames[a.currentPage]
 			a.enqueueLifecycle(lifecycleTransition{
@@ -359,9 +400,51 @@ func (a *App) Stop() {
 
 		a.lifecycleMu.Lock()
 		a.lifecycleStop = true
+		started := a.lifecycleStarted
 		a.lifecycleMu.Unlock()
 
+		if started {
+			select {
+			case <-a.lifecycleDone:
+			case <-time.After(1 * time.Second):
+			}
+		}
+
 		a.app.Stop()
+		ui.Updater.ShutdownFor(a.app)
+	})
+}
+
+// handleThemeChanged restyles top-level chrome and all registered pages after a theme change.
+func (a *App) handleThemeChanged() {
+	ui.Updater.PostUi(func() {
+		if a.rootLayout != nil {
+			components.ApplyThemeTree(a.rootLayout)
+		}
+		if a.rootPages != nil {
+			a.rootPages.SetBackgroundColor(ui.ThemeBgColor)
+			a.helpPage = pages.NewHelpPage(a.pageInfo)
+			a.rootPages.AddPage("help", a.helpPage, true, a.showingHelp)
+		}
+		for _, page := range a.pageLifecycle {
+			if applier, ok := page.(interface{ ApplyTheme() }); ok {
+				applier.ApplyTheme()
+			}
+		}
+		// Reapply Header, StatusBar, and NavBar after ApplyThemeTree so their
+		// dedicated surface colors (ThemeHeaderBg / ThemeStatusBarBg) win.
+		if a.header != nil {
+			a.header.ApplyTheme()
+		}
+		if a.statusBar != nil {
+			a.statusBar.ApplyTheme()
+		}
+		if a.navBar != nil {
+			a.navBar.ApplyTheme()
+		}
+		if a.app != nil {
+			a.app.Sync()
+		}
 	})
 }
 

@@ -73,12 +73,12 @@ func (n *NavBar) rebuild() {
 	n.Clear()
 	for index, item := range n.items {
 		if item.Separator {
-			n.AddItem("[gray]────────────────[-]  ", "", 0, nil)
+			n.AddItem(ui.AdaptTags("[gray]────────────────[-]  "), "", 0, nil)
 			continue
 		}
 		marker := "  "
 		if index == n.currentIndex {
-			marker = "[green]●[-] "
+			marker = ui.AdaptTags("[green]●[-] ")
 		}
 		secondary := item.Function
 		if item.Alt != "" {
@@ -134,5 +134,11 @@ func (n *NavBar) SelectItem(index int) {
 func (n *NavBar) UpdateItems(items []ui.PageInfo) {
 	n.items = append([]ui.PageInfo(nil), items...)
 	n.SetTitle(" " + i18n.T("nav.title") + " ")
+	n.rebuild()
+}
+
+// ApplyTheme reapplies the active theme colors to the navigation bar.
+func (n *NavBar) ApplyTheme() {
+	StyleSelectableList(n.List)
 	n.rebuild()
 }

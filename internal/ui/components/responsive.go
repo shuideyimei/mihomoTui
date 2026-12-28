@@ -1,6 +1,8 @@
 package components
 
 import (
+	"mihomoTui/internal/ui"
+
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
@@ -31,6 +33,7 @@ func NewResponsiveSplit(first, second tview.Primitive, breakpoint, firstProp, se
 
 func (s *ResponsiveSplit) rebuild(stacked bool) {
 	s.Clear()
+	s.SetBackgroundColor(ui.ThemeBgColor)
 	if stacked {
 		s.SetDirection(tview.FlexRow)
 	} else {

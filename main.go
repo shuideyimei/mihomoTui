@@ -13,7 +13,7 @@ import (
 
 var (
 	appName    = "mihomoTui"
-	appVersion = "v0.1.0"
+	appVersion = "v0.2.0"
 )
 
 func main() {

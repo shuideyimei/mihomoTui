@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [v0.2.0] - 2026-12-28
+
+### ✨ Highlights
+
+- **Dark / Light Dual-Theme System**: Added crisp `dark` (default) and `light` themes with instant runtime switching via Settings (`F8`), Command Palette, or CLI `-t/--theme`, including recursive widget re-theming and high-contrast light-mode inline tag adaptation.
+- **Upgraded Dashboard (`F1`)**: Live Unicode traffic sparklines, peak/session totals, TCP/UDP breakdown, Top 3 hosts & proxy chains, quick proxy-mode buttons, and one-click core ops (`Flush FakeIP`, `Flush DNS`, `Close All`, `Restart Core`).
+- **Proxies Page (`F2`)**: Added latency sorting (`S`), hide-timeout toggle (`U`), semantic latency coloring, Vim `h/l` navigation, configurable delay test URL/timeout, and fixed search-box shortcut interception.
+- **Connections Page (`F3`)**: Switched batch close to `DELETE /connections`, added download/upload/host sorting (`S`) and aggregate traffic summary, and fixed filtered-row selection and short-ID slice panics.
+- **Logs Page (`F4`)**: Added non-destructive search highlighting, plain-text export (`E`), Vim `g/G` scrolling, and dynamic dropdown relabeling on language switch.
+- **Supercharged Command Palette (`:` / `：` / `Ctrl+P`)**: Added arrow-key selection, mode switching, cache flushes, core restart, inline **DNS Lookup** modal, saved multi-endpoint switching, and theme/language toggles.
+- **Mihomo REST API & CLI Extensions**: Added `CloseAllConnections`, `FlushFakeIPCache`, `FlushDNSCache`, `RestartCore`, `RefreshProxyProvider`, `HealthCheckProxyProvider`, `QueryDNS`, Unix socket context-aware dialing, and CLI flags `-u/--url`, `-s/--secret`, `-t/--theme`.
+- **Stability & Real-Terminal Fixes**:
+  - Replaced per-call goroutine spawning in `PostUi` with a batched FIFO UI dispatcher and graceful `App.Stop()` lifecycle synchronization.
+  - Added live 10s `Header` health monitoring and automatic `StatusBar` stream reconnection on API endpoint changes.
+  - Fixed real-terminal `Ctrl+Q` (`tcell.KeyCtrlQ`) exit handling, full-width Chinese IME punctuation (`：` / `？`), `HelpPage` shortcut numbering, and `UnifiedSettingsPage` form `Tab` navigation.
+  - Added full interactive TUI, real OS PTY, and light-theme cell-level E2E regression tests.
+
+---
+
 ## [v0.1.0] - 2026-08-21
 
 ### 🎉 Initial Release

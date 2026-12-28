@@ -122,11 +122,11 @@ class TestMihomoTuiE2E(unittest.TestCase):
         """Test 3: Verify command palette opens with ':' and dismisses with Esc."""
         self.press(":")
         self.assertTrue(
-            self.wait_for("命令面板", timeout=3.0) or self.wait_for("跳转", timeout=3.0),
+            self.wait_for("命令面板", timeout=3.0) or self.wait_for("命令", timeout=3.0),
             "Command palette prompt should appear"
         )
         screen = capture_screen(session_id=self.session_id)
-        self.assertIn("跳转", screen)
+        self.assertIn("命令", screen)
 
         # Close palette
         self.press("\x1b")

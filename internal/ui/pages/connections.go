@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +20,22 @@ import (
 	"github.com/rivo/tview"
 )
 
+type connSortMode int
+
+const (
+	connSortDefault connSortMode = iota
+	connSortDownload
+	connSortUpload
+	connSortHost
+)
+
+func shortConnID(id string) string {
+	if len(id) > 8 {
+		return id[:8]
+	}
+	return id
+}
+
 // ConnectionsPage represents the connections management page
 type ConnectionsPage struct {
 	*tview.Flex
@@ -31,9 +48,11 @@ type ConnectionsPage struct {
 	infoPanel        *tview.TextView
 	searchInput      *tview.InputField
 	filterText       string
+	sortMode         connSortMode
 
 	// Data
 	connections    []models.Connection
+	filteredConns  []models.Connection
 	selectedConnID string
 
 	// Control
@@ -89,6 +108,7 @@ func (c *ConnectionsPage) Deactivate() {
 	c.isActive = false
 	// Clear data to free memory
 	c.connections = make([]models.Connection, 0)
+	c.filteredConns = make([]models.Connection, 0)
 	c.selectedConnID = ""
 	c.mutex.Unlock()
 
@@ -106,7 +126,7 @@ func (c *ConnectionsPage) UpdateTexts() {
 		c.searchInput.SetLabel(" " + i18n.T("rule.search_label"))
 	}
 	if c.connectionsTable != nil {
-		c.connectionsTable.SetTitle(fmt.Sprintf(" %s ", i18n.T("conn.active_conn")))
+		c.connectionsTable.SetTitle(c.connectionsTableTitle())
 		headers := []string{
 			i18n.T("conn.col_id"), i18n.T("conn.col_network"), i18n.T("conn.col_source"),
 			i18n.T("conn.col_dest"), i18n.T("conn.col_chain"), i18n.T("conn.col_rule"),
@@ -215,18 +235,65 @@ func (c *ConnectionsPage) createInfoPanel() {
 	c.infoPanel.SetText(i18n.T("conn.select_hint"))
 }
 
+func (c *ConnectionsPage) connectionsTableTitle() string {
+	title := i18n.T("conn.active_conn")
+	switch c.sortMode {
+	case connSortDownload:
+		return fmt.Sprintf(" %s [%s] ", title, i18n.T("conn.sort_download"))
+	case connSortUpload:
+		return fmt.Sprintf(" %s [%s] ", title, i18n.T("conn.sort_upload"))
+	case connSortHost:
+		return fmt.Sprintf(" %s [%s] ", title, i18n.T("conn.sort_host"))
+	default:
+		return fmt.Sprintf(" %s ", title)
+	}
+}
+
+func (c *ConnectionsPage) cycleSortMode() {
+	c.mutex.Lock()
+	c.sortMode = (c.sortMode + 1) % 4
+	title := c.connectionsTableTitle()
+	c.mutex.Unlock()
+	c.connectionsTable.SetTitle(title)
+	c.updateConnectionsTable()
+}
+
+func (c *ConnectionsPage) findConnectionByID(id string) (models.Connection, bool) {
+	c.mutex.RLock()
+	defer c.mutex.RUnlock()
+	for _, conn := range c.filteredConns {
+		if conn.ID == id {
+			return conn, true
+		}
+	}
+	for _, conn := range c.connections {
+		if conn.ID == id {
+			return conn, true
+		}
+	}
+	return models.Connection{}, false
+}
+
 // setupEventHandlers sets up event handlers
 func (c *ConnectionsPage) setupEventHandlers() {
-	// Connections table selection handler
+	// Connections table selection handler: resolve by row's reference ID
+	// so filtered/sorted views always show the right connection details.
 	c.connectionsTable.SetSelectionChangedFunc(func(row, column int) {
 		if row > 0 { // Skip header row
-			c.mutex.RLock()
-			if row-1 < len(c.connections) {
-				connection := c.connections[row-1]
+			cell := c.connectionsTable.GetCell(row, 0)
+			if cell == nil {
+				return
+			}
+			connID, ok := cell.GetReference().(string)
+			if !ok || connID == "" {
+				return
+			}
+			if connection, found := c.findConnectionByID(connID); found {
+				c.mutex.Lock()
 				c.selectedConnID = connection.ID
+				c.mutex.Unlock()
 				c.updateInfoPanel(connection)
 			}
-			c.mutex.RUnlock()
 		}
 	})
 
@@ -250,6 +317,16 @@ func (c *ConnectionsPage) setupEventHandlers() {
 		switch event.Rune() {
 		case '/':
 			ui.Updater.SetFocus(c.searchInput)
+			return nil
+		case 'c', 'C':
+			c.searchInput.SetText("")
+			c.mutex.Lock()
+			c.filterText = ""
+			c.mutex.Unlock()
+			c.updateConnectionsTable()
+			return nil
+		case 's', 'S':
+			c.cycleSortMode()
 			return nil
 		case 'x', 'X':
 			c.confirmCloseAllConnections()
@@ -277,19 +354,16 @@ func (c *ConnectionsPage) confirmCloseAllConnections() {
 
 func (c *ConnectionsPage) closeAllConnections() {
 	c.mutex.RLock()
-	conns := make([]models.Connection, len(c.connections))
-	copy(conns, c.connections)
+	count := len(c.connections)
 	c.mutex.RUnlock()
 
-	closed := 0
-	for _, conn := range conns {
-		if err := api.Client.CloseConnection(conn.ID); err == nil {
-			closed++
-		}
+	if err := api.Client.CloseAllConnections(); err != nil {
+		c.showError(fmt.Sprintf(i18n.T("conn.close_failed"), err))
+		return
 	}
 
 	ui.Updater.PostUi(func() {
-		c.statusText.SetText(fmt.Sprintf("[green]"+i18n.T("conn.close_all_done")+"[white]", closed))
+		c.statusText.SetText(fmt.Sprintf("[green]"+i18n.T("conn.close_all_done")+"[white]", count))
 		c.refresh()
 	})
 }
@@ -325,7 +399,7 @@ func (c *ConnectionsPage) loadConnectionsData() {
 
 // updateConnectionsTable updates the connections table
 func (c *ConnectionsPage) updateConnectionsTable() {
-	c.mutex.RLock()
+	c.mutex.Lock()
 	var connections []models.Connection
 	filter := strings.ToLower(c.filterText)
 	for _, conn := range c.connections {
@@ -337,7 +411,30 @@ func (c *ConnectionsPage) updateConnectionsTable() {
 		}
 		connections = append(connections, conn)
 	}
-	c.mutex.RUnlock()
+	switch c.sortMode {
+	case connSortDownload:
+		sort.SliceStable(connections, func(i, j int) bool {
+			return connections[i].Download > connections[j].Download
+		})
+	case connSortUpload:
+		sort.SliceStable(connections, func(i, j int) bool {
+			return connections[i].Upload > connections[j].Upload
+		})
+	case connSortHost:
+		sort.SliceStable(connections, func(i, j int) bool {
+			hi := connections[i].Metadata.Host
+			if hi == "" {
+				hi = connections[i].Metadata.DestinationIP
+			}
+			hj := connections[j].Metadata.Host
+			if hj == "" {
+				hj = connections[j].Metadata.DestinationIP
+			}
+			return strings.ToLower(hi) < strings.ToLower(hj)
+		})
+	}
+	c.filteredConns = connections
+	c.mutex.Unlock()
 
 	rowCount := c.connectionsTable.GetRowCount()
 
@@ -437,15 +534,15 @@ func (c *ConnectionsPage) setConnectionRow(row int, conn models.Connection) {
 		color tcell.Color
 		align int
 	}{
-		{idDisplay, tcell.ColorWhite, tview.AlignLeft},
-		{conn.Metadata.Network, tcell.ColorWhite, tview.AlignCenter},
-		{sourceAddr, tcell.ColorGray, tview.AlignLeft},
-		{destAddr, tcell.ColorWhite, tview.AlignLeft},
-		{chains, tcell.ColorGray, tview.AlignLeft},
-		{rule, tcell.ColorGray, tview.AlignLeft},
-		{upload, tcell.ColorWhite, tview.AlignRight},
-		{download, tcell.ColorWhite, tview.AlignRight},
-		{duration, tcell.ColorGray, tview.AlignRight},
+		{idDisplay, ui.ThemeTextColor, tview.AlignLeft},
+		{conn.Metadata.Network, ui.ThemeTextColor, tview.AlignCenter},
+		{sourceAddr, ui.ThemeMutedTextColor, tview.AlignLeft},
+		{destAddr, ui.ThemeTextColor, tview.AlignLeft},
+		{chains, ui.ThemeMutedTextColor, tview.AlignLeft},
+		{rule, ui.ThemeMutedTextColor, tview.AlignLeft},
+		{upload, ui.ThemeTextColor, tview.AlignRight},
+		{download, ui.ThemeTextColor, tview.AlignRight},
+		{duration, ui.ThemeMutedTextColor, tview.AlignRight},
 	}
 
 	for j, cellData := range cells {
@@ -488,7 +585,7 @@ func (c *ConnectionsPage) updateInfoPanel(conn models.Connection) {
 	b.WriteString("\n")
 	b.WriteString(fmt.Sprintf(i18n.T("conn.info_special"), ui.StripFlagEmoji(c.safeString(conn.Metadata.SpecialProxy, i18n.T("conn.none")))))
 
-	info := b.String()
+	info := ui.AdaptTags(b.String())
 	ui.Updater.PostUi(func() {
 		c.infoPanel.SetText(info)
 	})
@@ -607,7 +704,19 @@ func (c *ConnectionsPage) safeString(s, defaultValue string) string {
 // updateStatus updates the status text
 func (c *ConnectionsPage) updateStatus() {
 	c.mutex.RLock()
-	connCount := len(c.connections)
+	connCount := len(c.filteredConns)
+	if connCount == 0 && c.filterText == "" {
+		connCount = len(c.connections)
+	}
+	var totalUp, totalDown int64
+	src := c.filteredConns
+	if len(src) == 0 && c.filterText == "" {
+		src = c.connections
+	}
+	for _, conn := range src {
+		totalUp += conn.Upload
+		totalDown += conn.Download
+	}
 	lastUpdate := c.lastUpdate
 	refreshCount := c.refreshCount
 	c.mutex.RUnlock()
@@ -617,18 +726,25 @@ func (c *ConnectionsPage) updateStatus() {
 		lastUpdate.Format("15:04"),
 		refreshCount,
 	)
+	if totalUp > 0 || totalDown > 0 {
+		status += fmt.Sprintf(" | ↑ %s ↓ %s", utils.FormatBytes(totalUp), utils.FormatBytes(totalDown))
+	}
 
 	c.statusText.SetText(status)
 }
 
 // closeSelectedConnection closes the selected connection
 func (c *ConnectionsPage) closeSelectedConnection() {
-	if c.selectedConnID == "" {
+	c.mutex.RLock()
+	connID := c.selectedConnID
+	c.mutex.RUnlock()
+
+	if connID == "" {
 		c.showError(i18n.T("conn.select_first"))
 		return
 	}
 
-	c.showInfo(fmt.Sprintf(i18n.T("conn.closing"), c.selectedConnID[:8]))
+	c.showInfo(fmt.Sprintf(i18n.T("conn.closing"), shortConnID(connID)))
 
 	go func() {
 		// Check if we're still active before making API call
@@ -640,7 +756,7 @@ func (c *ConnectionsPage) closeSelectedConnection() {
 			return
 		}
 
-		err := api.Client.CloseConnection(c.selectedConnID)
+		err := api.Client.CloseConnection(connID)
 		if err != nil {
 			c.showError(fmt.Sprintf(i18n.T("conn.close_failed"), err))
 			return
@@ -788,6 +904,21 @@ func (c *ConnectionsPage) showInfo(message string) {
 	ui.Updater.PostUi(func() {
 		c.statusText.SetText(fmt.Sprintf("[yellow]%s", message))
 	})
+}
+
+// ApplyTheme reapplies theme colors across all connections page widgets.
+func (c *ConnectionsPage) ApplyTheme() {
+	components.ApplyThemeTree(c.Flex)
+	if c.mainFlex != nil {
+		components.ApplyThemeTree(c.mainFlex)
+	}
+	if c.searchInput != nil {
+		components.StyleInputField(c.searchInput)
+	}
+	if c.statusText != nil {
+		components.StyleStatusLine(c.statusText)
+	}
+	c.updateConnectionsTable()
 }
 
 // GetInputCapture returns the input capture function for keyboard shortcuts

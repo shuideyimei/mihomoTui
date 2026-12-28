@@ -3,6 +3,9 @@ package pages
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -137,8 +140,13 @@ func (p *LogsPage) setupUI() {
 	p.SetTitle(fmt.Sprintf(" %s ", i18n.T("log.title")))
 	p.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
 		if p.searchInput.HasFocus() {
-			if event.Key() == tcell.KeyEscape {
+			switch event.Key() {
+			case tcell.KeyEscape:
 				p.searchInput.SetText("")
+				ui.Updater.SetFocus(p.textView)
+				return nil
+			case tcell.KeyEnter:
+				ui.Updater.SetFocus(p.textView)
 				return nil
 			}
 			return event
@@ -149,6 +157,15 @@ func (p *LogsPage) setupUI() {
 			return nil
 		case 'c', 'C':
 			p.Clear()
+			return nil
+		case 'e', 'E':
+			go p.exportLogsAction()
+			return nil
+		case 'g':
+			p.textView.ScrollToBeginning()
+			return nil
+		case 'G':
+			p.textView.ScrollToEnd()
 			return nil
 		case ' ':
 			p.togglePause()
@@ -309,41 +326,107 @@ func (p *LogsPage) addLog(logText string) {
 	}
 }
 
+var tviewTagRe = regexp.MustCompile(`\[[^\]]*\]`)
+
+// highlightLogMatch highlights case-insensitive occurrences of query in the
+// message payload portion of a formatted log line without corrupting tview tags.
+func highlightLogMatch(line, query string) string {
+	if query == "" {
+		return line
+	}
+	// Preserve the prefix up to the final "[white] " before payload text.
+	const marker = "[white] "
+	prefix := ""
+	payload := line
+	if idx := strings.LastIndex(line, marker); idx >= 0 {
+		prefix = line[:idx+len(marker)]
+		payload = line[idx+len(marker):]
+	}
+	lowerPayload := strings.ToLower(payload)
+	lowerQuery := strings.ToLower(query)
+	if !strings.Contains(lowerPayload, lowerQuery) {
+		return line
+	}
+	var out strings.Builder
+	out.WriteString(prefix)
+	pos := 0
+	qLen := len(lowerQuery)
+	for pos < len(payload) {
+		idx := strings.Index(lowerPayload[pos:], lowerQuery)
+		if idx < 0 {
+			out.WriteString(payload[pos:])
+			break
+		}
+		start := pos + idx
+		out.WriteString(payload[pos:start])
+		out.WriteString("[black:yellow]")
+		out.WriteString(payload[start : start+qLen])
+		out.WriteString("[white:-]")
+		pos = start + qLen
+	}
+	return out.String()
+}
+
+// ExportLogs writes the current buffered logs (with tview tags stripped) to a timestamped file.
+func (p *LogsPage) ExportLogs() (string, error) {
+	homeDir, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(homeDir, ".config", "mihomoTui")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return "", err
+	}
+	filename := fmt.Sprintf("logs-export-%s.log", time.Now().Format("20060102-150405"))
+	path := filepath.Join(dir, filename)
+
+	p.mu.Lock()
+	lines := make([]string, len(p.logs))
+	copy(lines, p.logs)
+	p.mu.Unlock()
+
+	var b strings.Builder
+	for _, line := range lines {
+		b.WriteString(tviewTagRe.ReplaceAllString(line, ""))
+		b.WriteByte('\n')
+	}
+	if err := os.WriteFile(path, []byte(b.String()), 0600); err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+func (p *LogsPage) exportLogsAction() {
+	path, err := p.ExportLogs()
+	if err != nil {
+		p.addLog(fmt.Sprintf("[red]"+i18n.T("log.export_fail")+"[white]", err))
+		return
+	}
+	p.addLog(fmt.Sprintf("[green]"+i18n.T("log.export_ok")+"[white]", path))
+}
+
 func (p *LogsPage) refreshDisplay() {
 	p.mu.Lock()
-	search := strings.ToLower(p.searchText)
+	search := strings.ToLower(strings.TrimSpace(p.searchText))
+	rawSearch := strings.TrimSpace(p.searchText)
 	logsCopy := make([]string, len(p.logs))
 	copy(logsCopy, p.logs)
 	p.mu.Unlock()
 
-	if search == "" {
-		var b strings.Builder
-		for _, line := range logsCopy {
-			b.WriteString(line)
-			b.WriteByte('\n')
-		}
-		content := b.String()
-		ui.Updater.PostUi(func() {
-			p.textView.SetText(content)
-			p.mu.Lock()
-			paused := p.isPaused
-			p.mu.Unlock()
-			if !paused {
-				p.textView.ScrollToEnd()
-			}
-		})
-		return
-	}
-
 	var b strings.Builder
 	for _, line := range logsCopy {
-		lower := strings.ToLower(line)
-		if strings.Contains(lower, search) {
+		if search == "" {
 			b.WriteString(line)
+			b.WriteByte('\n')
+			continue
+		}
+		lower := strings.ToLower(tviewTagRe.ReplaceAllString(line, ""))
+		if strings.Contains(lower, search) {
+			b.WriteString(highlightLogMatch(line, rawSearch))
 			b.WriteByte('\n')
 		}
 	}
-	content := b.String()
+	content := ui.AdaptTags(b.String())
 	ui.Updater.PostUi(func() {
 		p.textView.SetText(content)
 		p.mu.Lock()
@@ -392,25 +475,45 @@ func (p *LogsPage) Deactivate() {
 // UpdateTexts refreshes all localized labels on the logs page
 func (p *LogsPage) UpdateTexts() {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	paused := p.isPaused
+	p.mu.Unlock()
 
-	p.SetTitle(fmt.Sprintf(" %s ", i18n.T("log.title")))
-	if p.levelDropdown != nil {
-		p.levelDropdown.SetLabel(i18n.T("log.level_label"))
-	}
-	if p.searchInput != nil {
-		p.searchInput.SetLabel(i18n.T("log.search_label"))
-	}
-	if p.pauseBtn != nil {
-		if p.isPaused {
-			p.pauseBtn.SetLabel(i18n.T("log.resume"))
-		} else {
-			p.pauseBtn.SetLabel(i18n.T("log.pause"))
+	ui.Updater.PostUi(func() {
+		p.SetTitle(fmt.Sprintf(" %s ", i18n.T("log.title")))
+		if p.levelDropdown != nil {
+			idx, _ := p.levelDropdown.GetCurrentOption()
+			options := logLevelOptions()
+			displayOpts := make([]string, len(options))
+			for i, opt := range options {
+				displayOpts[i] = opt.display
+			}
+			p.levelDropdown.SetLabel(i18n.T("log.level_label"))
+			p.levelDropdown.SetOptions(displayOpts, func(_ string, newIdx int) {
+				p.mu.Lock()
+				if newIdx >= 0 && newIdx < len(options) {
+					p.levelFilter = options[newIdx].api
+				}
+				p.mu.Unlock()
+				p.onLevelChanged()
+			})
+			if idx >= 0 && idx < len(options) {
+				p.levelDropdown.SetCurrentOption(idx)
+			}
 		}
-	}
-	if p.clearBtn != nil {
-		p.clearBtn.SetLabel(i18n.T("log.clear"))
-	}
+		if p.searchInput != nil {
+			p.searchInput.SetLabel(i18n.T("log.search_label"))
+		}
+		if p.pauseBtn != nil {
+			if paused {
+				p.pauseBtn.SetLabel(i18n.T("log.resume"))
+			} else {
+				p.pauseBtn.SetLabel(i18n.T("log.pause"))
+			}
+		}
+		if p.clearBtn != nil {
+			p.clearBtn.SetLabel(i18n.T("log.clear"))
+		}
+	})
 }
 
 func (p *LogsPage) Clear() {
@@ -419,4 +522,16 @@ func (p *LogsPage) Clear() {
 
 	p.logs = make([]string, 0)
 	p.textView.SetText("")
+}
+
+// ApplyTheme reapplies theme colors across all logs page widgets.
+func (p *LogsPage) ApplyTheme() {
+	components.ApplyThemeTree(p.Flex)
+	if p.pauseBtn != nil {
+		components.StyleButton(p.pauseBtn, components.ButtonNormal)
+	}
+	if p.clearBtn != nil {
+		components.StyleButton(p.clearBtn, components.ButtonDanger)
+	}
+	p.refreshDisplay()
 }

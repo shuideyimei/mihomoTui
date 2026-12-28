@@ -20,6 +20,14 @@ import (
 	"github.com/rivo/tview"
 )
 
+type proxySortMode int
+
+const (
+	proxySortDefault proxySortMode = iota
+	proxySortDelay
+	proxySortName
+)
+
 const proxyNodesHeaderRows = 1
 
 // ProxiesPage represents the proxies management page
@@ -33,6 +41,10 @@ type ProxiesPage struct {
 	statusText    *tview.TextView // Simple status display
 	searchInput   *tview.InputField
 	filterText    string
+	sortMode      proxySortMode
+	hideTimeout   bool
+	delayTestURL  string
+	delayTimeout  int
 
 	// Button references for mode switching
 	ruleBtn   *tview.Button
@@ -79,6 +91,8 @@ func NewProxiesPage(bus ...*events.Bus) *ProxiesPage {
 		providersData: make(map[string]*models.ProxyProvider),
 		proxiesData:   make(map[string]*models.Proxy),
 		currentMode:   "rule", // Default mode
+		delayTestURL:  "http://www.gstatic.com/generate_204",
+		delayTimeout:  3000,
 	}
 	if len(bus) > 0 && bus[0] != nil {
 		page.bus = bus[0]
@@ -88,6 +102,82 @@ func NewProxiesPage(bus ...*events.Bus) *ProxiesPage {
 	page.setupEventHandlers()
 
 	return page
+}
+
+// SetDelayTestConfig sets the URL and timeout (ms) used for proxy latency tests.
+func (p *ProxiesPage) SetDelayTestConfig(url string, timeout int) {
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+	if url != "" {
+		p.delayTestURL = url
+	}
+	if timeout > 0 {
+		p.delayTimeout = timeout
+	}
+}
+
+func (p *ProxiesPage) nodesListTitle() string {
+	p.mutex.RLock()
+	sortMode := p.sortMode
+	hideTimeout := p.hideTimeout
+	p.mutex.RUnlock()
+
+	title := i18n.T("proxy.node_list")
+	var badges []string
+	switch sortMode {
+	case proxySortDelay:
+		badges = append(badges, i18n.T("proxy.sort_delay"))
+	case proxySortName:
+		badges = append(badges, i18n.T("proxy.sort_name"))
+	}
+	if hideTimeout {
+		badges = append(badges, i18n.T("proxy.hide_timeout_badge"))
+	}
+	if len(badges) > 0 {
+		return fmt.Sprintf(" %s [%s] ", title, strings.Join(badges, " · "))
+	}
+	return fmt.Sprintf(" %s ", title)
+}
+
+func (p *ProxiesPage) cycleSortMode() {
+	p.mutex.Lock()
+	p.sortMode = (p.sortMode + 1) % 3
+	p.mutex.Unlock()
+	p.nodesList.SetTitle(p.nodesListTitle())
+	p.updateNodesListContent()
+}
+
+func (p *ProxiesPage) toggleHideTimeout() {
+	p.mutex.Lock()
+	p.hideTimeout = !p.hideTimeout
+	hide := p.hideTimeout
+	p.mutex.Unlock()
+	p.nodesList.SetTitle(p.nodesListTitle())
+	p.updateNodesListContent()
+	if hide {
+		p.showInfo(i18n.T("proxy.hide_timeout_on"))
+	} else {
+		p.showInfo(i18n.T("proxy.hide_timeout_off"))
+	}
+}
+
+func (p *ProxiesPage) lookupNodeDelay(name string, nodeLookup map[string]*models.Proxy) (int, bool) {
+	p.mutex.RLock()
+	selectedGroup := p.selectedGroup
+	groupDelays := p.groupDelays
+	p.mutex.RUnlock()
+
+	if groupDelays != nil {
+		if gd, ok := groupDelays[selectedGroup]; ok {
+			if delay, exists := gd[name]; exists {
+				return delay, true
+			}
+		}
+	}
+	if node, found := nodeLookup[name]; found && len(node.History) > 0 {
+		return node.History[len(node.History)-1].Delay, true
+	}
+	return -1, false
 }
 
 // SetBus sets the event bus instance for the proxies page
@@ -180,7 +270,7 @@ func (p *ProxiesPage) UpdateTexts() {
 			p.groupsList.SetTitle(fmt.Sprintf(" %s ", i18n.T("proxy.group_select")))
 		}
 		if p.nodesList != nil {
-			p.nodesList.SetTitle(fmt.Sprintf(" %s ", i18n.T("proxy.nodes_select")))
+			p.nodesList.SetTitle(p.nodesListTitle())
 		}
 		if p.ruleBtn != nil {
 			p.ruleBtn.SetLabel(i18n.T("proxy.mode_rule"))
@@ -248,10 +338,15 @@ func (p *ProxiesPage) createSearchInput() {
 	})
 	p.searchInput.SetFieldWidth(0)
 	p.searchInput.SetInputCapture(func(event *tcell.EventKey) *tcell.EventKey {
-		if event.Key() == tcell.KeyEsc {
+		switch event.Key() {
+		case tcell.KeyEsc:
 			p.searchInput.SetText("")
 			p.filterText = ""
 			p.updateNodesListContent()
+			p.focusNodesList()
+			return nil
+		case tcell.KeyEnter, tcell.KeyDown:
+			p.focusNodesList()
 			return nil
 		}
 		return event
@@ -388,6 +483,15 @@ func (p *ProxiesPage) setupEventHandlers() {
 			p.Refresh()
 			return nil
 		}
+		switch event.Rune() {
+		case 'l', 'L':
+			p.focusNodesList()
+			return nil
+		case '/':
+			p.currentFocusIndex = 2
+			ui.Updater.SetFocus(p.searchInput)
+			return nil
+		}
 		return event
 	})
 
@@ -425,6 +529,19 @@ func (p *ProxiesPage) setupEventHandlers() {
 		}
 
 		switch event.Rune() {
+		case 'h', 'H':
+			p.focusGroupsList()
+			return nil
+		case '/':
+			p.currentFocusIndex = 2
+			ui.Updater.SetFocus(p.searchInput)
+			return nil
+		case 's', 'S':
+			p.cycleSortMode()
+			return nil
+		case 'u', 'U':
+			p.toggleHideTimeout()
+			return nil
 		case ' ':
 			p.testGroupDelay()
 			return nil
@@ -639,10 +756,50 @@ func (p *ProxiesPage) updateNodesListContent() {
 		p.nodesList.SetCell(0, i, cell)
 	}
 
-	allNodes := selectedGroupProxy.All
+	allNodes := append([]string(nil), selectedGroupProxy.All...)
 
 	// Build node lookup from all providers
 	nodeLookup := p.buildNodeLookup()
+
+	p.mutex.RLock()
+	sortMode := p.sortMode
+	hideTimeout := p.hideTimeout
+	p.mutex.RUnlock()
+
+	// Optionally filter out known timed-out nodes (delay == 0)
+	if hideTimeout {
+		filtered := make([]string, 0, len(allNodes))
+		for _, name := range allNodes {
+			if delay, tested := p.lookupNodeDelay(name, nodeLookup); tested && delay == 0 {
+				continue
+			}
+			filtered = append(filtered, name)
+		}
+		allNodes = filtered
+	}
+
+	// Sort nodes according to active sort mode
+	switch sortMode {
+	case proxySortDelay:
+		sort.SliceStable(allNodes, func(i, j int) bool {
+			di, ti := p.lookupNodeDelay(allNodes[i], nodeLookup)
+			dj, tj := p.lookupNodeDelay(allNodes[j], nodeLookup)
+			rank := func(delay int, tested bool) int {
+				if tested && delay > 0 {
+					return delay
+				}
+				if tested && delay == 0 {
+					return 1_000_000 // timeout last
+				}
+				return 500_000 // untested after tested
+			}
+			return rank(di, ti) < rank(dj, tj)
+		})
+	case proxySortName:
+		sort.SliceStable(allNodes, func(i, j int) bool {
+			return strings.ToLower(ui.StripFlagEmoji(allNodes[i])) < strings.ToLower(ui.StripFlagEmoji(allNodes[j]))
+		})
+	}
 
 	// If still no nodes, show empty state
 	if len(allNodes) == 0 {
@@ -693,10 +850,10 @@ func (p *ProxiesPage) updateNodesListContent() {
 
 		// Name cell
 		nameText := ui.StripFlagEmoji(name)
-		nameColor := tcell.ColorWhite
+		nameColor := ui.ThemeTextColor
 		if name == selectedGroupProxy.Now {
 			nameText = "✓ " + ui.StripFlagEmoji(name)
-			nameColor = tcell.ColorGreen
+			nameColor = ui.ThemeActiveColor
 		}
 
 		nameCell := tview.NewTableCell(nameText).SetTextColor(nameColor)
@@ -705,17 +862,17 @@ func (p *ProxiesPage) updateNodesListContent() {
 
 		// Type cell
 		typeText := "-"
-		typeColor := tcell.ColorGray
+		typeColor := ui.ThemeMutedTextColor
 		switch name {
 		case "DIRECT":
 			typeText = "DIRECT"
-			typeColor = tcell.ColorWhite
+			typeColor = ui.ThemeTextColor
 		case "REJECT", "REJECT-DROP", "REJECT-TLS":
 			typeText = name
 		default:
 			if node, found := nodeLookup[name]; found {
 				typeText = strings.ToUpper(node.Type)
-				typeColor = tcell.ColorGray
+				typeColor = ui.ThemeMutedTextColor
 			}
 		}
 
@@ -724,46 +881,16 @@ func (p *ProxiesPage) updateNodesListContent() {
 			SetAlign(tview.AlignCenter)
 		p.nodesList.SetCell(row, 1, typeCell)
 
-		// Delay cell — minimal 3-tier: white <100ms, gray <500ms, subdued for timeout
+		// Delay cell — semantic theme coloring: good <150ms, warn <400ms, bad >=400ms
 		delayText := "-"
 		delayColor := tcell.ColorGray
-
-		// Check group delay data first
-		if p.groupDelays != nil {
-			if gd, ok := p.groupDelays[p.selectedGroup]; ok {
-				if delay, ok := gd[name]; ok && delay > 0 {
-					delayText = fmt.Sprintf("%dms", delay)
-					if delay < 100 {
-						delayColor = tcell.ColorWhite
-					} else if delay < 500 {
-						delayColor = tcell.ColorGray
-					} else {
-						delayColor = tcell.ColorDarkGray
-					}
-				} else if delay == 0 {
-					delayText = i18n.T("proxy.delay_timeout")
-					delayColor = tcell.ColorDarkGray
-				}
-			}
-		}
-
-		// Fallback to node's own history
-		if delayText == "-" {
-			if node, found := nodeLookup[name]; found && len(node.History) > 0 {
-				lastDelay := node.History[len(node.History)-1].Delay
-				if lastDelay > 0 {
-					delayText = fmt.Sprintf("%dms", lastDelay)
-					if lastDelay < 100 {
-						delayColor = tcell.ColorWhite
-					} else if lastDelay < 500 {
-						delayColor = tcell.ColorGray
-					} else {
-						delayColor = tcell.ColorDarkGray
-					}
-				} else {
-					delayText = i18n.T("proxy.delay_timeout")
-					delayColor = tcell.ColorDarkGray
-				}
+		if delay, tested := p.lookupNodeDelay(name, nodeLookup); tested {
+			if delay > 0 {
+				delayText = fmt.Sprintf("%dms", delay)
+				delayColor = ui.DelayColor(delay)
+			} else {
+				delayText = i18n.T("proxy.delay_timeout")
+				delayColor = ui.DelayColor(0)
 			}
 		}
 
@@ -774,7 +901,7 @@ func (p *ProxiesPage) updateNodesListContent() {
 
 		// Status cell — minimal
 		statusText := "-"
-		statusColor := tcell.ColorGray
+		statusColor := ui.ThemeMutedTextColor
 		switch name {
 		case "DIRECT", "REJECT", "REJECT-DROP", "REJECT-TLS":
 			statusText = "-"
@@ -782,7 +909,7 @@ func (p *ProxiesPage) updateNodesListContent() {
 			if node, found := nodeLookup[name]; found {
 				if node.UDP {
 					statusText = "OK"
-					statusColor = tcell.ColorWhite
+					statusColor = ui.ThemeTextColor
 				} else {
 					statusText = "TCP"
 				}
@@ -963,7 +1090,18 @@ func (p *ProxiesPage) testGroupDelay() {
 			p.delayMu.Unlock()
 		}()
 
-		delays, err := api.Client.TestGroupDelay(p.selectedGroup, "http://www.gstatic.com/generate_204", 3000)
+		p.mutex.RLock()
+		testURL := p.delayTestURL
+		timeout := p.delayTimeout
+		p.mutex.RUnlock()
+		if testURL == "" {
+			testURL = "http://www.gstatic.com/generate_204"
+		}
+		if timeout <= 0 {
+			timeout = 3000
+		}
+
+		delays, err := api.Client.TestGroupDelay(p.selectedGroup, testURL, timeout)
 		if err != nil {
 			p.showError(fmt.Sprintf(i18n.T("proxy.delay_test_fail"), err))
 			return
@@ -1004,7 +1142,18 @@ func (p *ProxiesPage) testSelectedNodeDelay() {
 			p.delayMu.Unlock()
 		}()
 
-		delay, err := api.Client.TestProxyDelay(p.selectedNode, "http://www.gstatic.com/generate_204", 5000)
+		p.mutex.RLock()
+		testURL := p.delayTestURL
+		timeout := p.delayTimeout
+		p.mutex.RUnlock()
+		if testURL == "" {
+			testURL = "http://www.gstatic.com/generate_204"
+		}
+		if timeout <= 0 {
+			timeout = 5000
+		}
+
+		delay, err := api.Client.TestProxyDelay(p.selectedNode, testURL, timeout)
 		if err != nil {
 			p.showError(fmt.Sprintf(i18n.T("proxy.delay_test_fail"), err))
 			return
@@ -1203,12 +1352,31 @@ func (p *ProxiesPage) initializeNavigation() {
 			return nil
 		}
 
+		// Do not hijack printable shortcut keys while typing in the search box.
+		if p.searchInput != nil && p.searchInput.HasFocus() {
+			return event
+		}
+
 		switch event.Rune() {
+		case '/':
+			p.currentFocusIndex = 2
+			ui.Updater.SetFocus(p.searchInput)
+			return nil
 		case 'h', 'H':
-			p.showInfo(i18n.T("proxy.info_tab_hint"))
+			if p.nodesList != nil && p.nodesList.HasFocus() {
+				p.focusGroupsList()
+			} else {
+				p.showInfo(i18n.T("proxy.info_tab_hint"))
+			}
 			return nil
 		case 'r', 'R':
 			p.testSelectedNodeDelay()
+			return nil
+		case 's', 'S':
+			p.cycleSortMode()
+			return nil
+		case 'u', 'U':
+			p.toggleHideTimeout()
 			return nil
 		}
 		return event
@@ -1255,4 +1423,19 @@ func (p *ProxiesPage) focusGroupsList() {
 func (p *ProxiesPage) focusNodesList() {
 	p.currentFocusIndex = 3
 	ui.Updater.SetFocus(p.nodesList)
+}
+
+// ApplyTheme reapplies theme colors across all proxies page widgets.
+func (p *ProxiesPage) ApplyTheme() {
+	components.ApplyThemeTree(p.Flex)
+	if p.groupsList != nil {
+		components.StyleSelectableList(p.groupsList)
+	}
+	if p.searchInput != nil {
+		components.StyleInputField(p.searchInput)
+	}
+	if p.statusText != nil {
+		components.StyleStatusLine(p.statusText)
+	}
+	p.updateNodesListContent()
 }

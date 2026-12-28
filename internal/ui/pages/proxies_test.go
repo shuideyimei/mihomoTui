@@ -317,3 +317,67 @@ func TestProxies_EventBusModeChanged(t *testing.T) {
 		t.Fatalf("expected mode to remain global after deactivation, got %q", modeAfterDeactivate)
 	}
 }
+
+func TestProxies_SortByDelayAndHideTimeout(t *testing.T) {
+	p := NewProxiesPage()
+	p.proxyGroups = []*models.Proxy{
+		{Name: "Proxy", Type: "Selector", All: []string{"Slow", "Timeout", "Fast", "Untested"}, Now: "Slow"},
+	}
+	p.proxiesData = map[string]*models.Proxy{
+		"Slow":     {Name: "Slow", Type: "ss"},
+		"Timeout":  {Name: "Timeout", Type: "ss"},
+		"Fast":     {Name: "Fast", Type: "ss"},
+		"Untested": {Name: "Untested", Type: "ss"},
+	}
+	p.selectedGroup = "Proxy"
+	p.groupDelays = map[string]map[string]int{
+		"Proxy": {"Slow": 350, "Timeout": 0, "Fast": 45},
+	}
+
+	p.cycleSortMode() // proxySortDelay
+	if got := p.nodesList.GetCell(1, 0).GetReference().(string); got != "Fast" {
+		t.Fatalf("row 1 = %q, want Fast", got)
+	}
+	if got := p.nodesList.GetCell(2, 0).GetReference().(string); got != "Slow" {
+		t.Fatalf("row 2 = %q, want Slow", got)
+	}
+	if got := p.nodesList.GetCell(3, 0).GetReference().(string); got != "Untested" {
+		t.Fatalf("row 3 = %q, want Untested", got)
+	}
+	if got := p.nodesList.GetCell(4, 0).GetReference().(string); got != "Timeout" {
+		t.Fatalf("row 4 = %q, want Timeout", got)
+	}
+
+	p.toggleHideTimeout()
+	if rows := p.nodesList.GetRowCount() - 1; rows != 3 {
+		t.Fatalf("expected 3 visible nodes after hiding timeout, got %d", rows)
+	}
+}
+
+func TestProxies_SearchInputDoesNotHijackShortcuts(t *testing.T) {
+	app := tview.NewApplication()
+	sim := tcell.NewSimulationScreen("")
+	if err := sim.Init(); err != nil {
+		t.Fatalf("failed to init sim screen: %v", err)
+	}
+	app.SetScreen(sim)
+	ui.InitUpdater(app)
+	p := NewProxiesPage()
+	app.SetFocus(p.searchInput)
+
+	capture := p.GetInputCapture()
+	for _, r := range []rune{'h', 'r', 's', 'u'} {
+		ev := tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone)
+		if got := capture(ev); got != ev {
+			// Also test the page-level capture installed by initializeNavigation
+			break
+		}
+	}
+	pageCapture := p.Box.GetInputCapture()
+	for _, r := range []rune{'h', 'r', 's', 'u', '/'} {
+		ev := tcell.NewEventKey(tcell.KeyRune, r, tcell.ModNone)
+		if got := pageCapture(ev); got != ev {
+			t.Fatalf("expected rune %q to pass through when searchInput has focus", r)
+		}
+	}
+}

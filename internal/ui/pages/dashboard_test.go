@@ -5,10 +5,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
 	"mihomoTui/internal/api"
+	"mihomoTui/internal/events"
 	"mihomoTui/internal/models"
 )
 
@@ -172,4 +174,45 @@ func TestDashboard_RefreshDoesNotPanic(t *testing.T) {
 
 	// Allow the spawned goroutine to complete its work.
 	time.Sleep(500 * time.Millisecond)
+}
+
+func TestRenderSparkline(t *testing.T) {
+	if got := renderSparkline(nil, 5); got != "▁▁▁▁▁" {
+		t.Fatalf("empty sparkline = %q, want ▁▁▁▁▁", got)
+	}
+	got := renderSparkline([]int64{0, 50, 100}, 4)
+	if len([]rune(got)) != 4 {
+		t.Fatalf("expected width 4, got %d (%q)", len([]rune(got)), got)
+	}
+	if !strings.HasSuffix(got, "█") {
+		t.Fatalf("expected peak bar at end, got %q", got)
+	}
+}
+
+func TestBuildConnectionsSummary(t *testing.T) {
+	conns := []models.Connection{
+		{ID: "1", Metadata: models.ConnectionMetadata{Network: "tcp", Host: "google.com"}, Upload: 100, Download: 900, Chains: []string{"HK-01"}},
+		{ID: "2", Metadata: models.ConnectionMetadata{Network: "udp", Host: "dns.google"}, Upload: 50, Download: 50, Chains: []string{"DIRECT"}},
+	}
+	out := buildConnectionsSummary(conns)
+	for _, want := range []string{"TCP: 1", "UDP: 1", "google.com", "HK-01"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("summary missing %q: %s", want, out)
+		}
+	}
+}
+
+func TestDashboard_TrafficEventUpdatesTotals(t *testing.T) {
+	bus := events.NewBus()
+	dash := NewDashboardPage(bus)
+	dash.Activate()
+	defer dash.Deactivate()
+
+	bus.Publish(events.TopicTrafficUpdated, events.TrafficUpdatedEvent{Up: 128, Down: 1024})
+	dash.mutex.RLock()
+	totUp, totDown := dash.totalUp, dash.totalDown
+	dash.mutex.RUnlock()
+	if totUp != 128 || totDown != 1024 {
+		t.Fatalf("totals = (%d, %d), want (128, 1024)", totUp, totDown)
+	}
 }

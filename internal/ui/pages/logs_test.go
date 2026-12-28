@@ -2,6 +2,7 @@ package pages
 
 import (
 	"runtime"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -177,3 +178,19 @@ func TestLogs_TogglePause(t *testing.T) {
 
 // Ensure LogsPage satisfies the ActivatablePage interface at compile time.
 var _ ActivatablePage = (*LogsPage)(nil)
+
+func TestHighlightLogMatch_PreservesTags(t *testing.T) {
+	line := "[green][gray]12:00:00[white] [green]info [white] connected to Google.com"
+	got := highlightLogMatch(line, "google")
+	if !strings.Contains(got, "[black:yellow]Google[white:-]") {
+		t.Fatalf("expected highlighted match in payload, got %q", got)
+	}
+	if !strings.HasPrefix(got, "[green][gray]12:00:00[white] [green]info [white] ") {
+		t.Fatalf("prefix tags were altered: %q", got)
+	}
+	// Query matching only a tag name should not corrupt prefix tags.
+	unchanged := highlightLogMatch(line, "green")
+	if unchanged != line {
+		t.Fatalf("tag text should not be highlighted: %q", unchanged)
+	}
+}

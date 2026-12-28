@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"mihomoTui/internal/api"
+	"mihomoTui/internal/models"
 	"mihomoTui/internal/testapi"
 	"mihomoTui/internal/ui"
 
@@ -64,4 +65,44 @@ func TestConnections_DeactivateNoPanic(t *testing.T) {
 	// Deactivate without calling Activate first — must not panic when
 	// refreshCancel and refreshTicker are nil.
 	c.Deactivate()
+}
+
+func TestShortConnID(t *testing.T) {
+	if got := shortConnID("abc"); got != "abc" {
+		t.Fatalf("shortConnID(abc) = %q, want abc", got)
+	}
+	if got := shortConnID("1234567890"); got != "12345678" {
+		t.Fatalf("shortConnID(1234567890) = %q, want 12345678", got)
+	}
+}
+
+func TestConnections_FilteredAndSortedSelectionMatchesRowID(t *testing.T) {
+	c := NewConnectionsPage()
+	c.connections = []models.Connection{
+		{ID: "id-a", Metadata: models.ConnectionMetadata{Host: "alpha.com"}, Download: 100, Upload: 50},
+		{ID: "id-b", Metadata: models.ConnectionMetadata{Host: "beta.com"}, Download: 5000, Upload: 10},
+		{ID: "id-c", Metadata: models.ConnectionMetadata{Host: "gamma.com"}, Download: 200, Upload: 900},
+	}
+	c.filterText = "beta"
+	c.updateConnectionsTable()
+
+	if rows := c.connectionsTable.GetRowCount() - 1; rows != 1 {
+		t.Fatalf("expected 1 filtered row, got %d", rows)
+	}
+	ref, _ := c.connectionsTable.GetCell(1, 0).GetReference().(string)
+	if ref != "id-b" {
+		t.Fatalf("row 1 reference = %q, want id-b", ref)
+	}
+	conn, ok := c.findConnectionByID(ref)
+	if !ok || conn.Metadata.Host != "beta.com" {
+		t.Fatalf("expected beta.com for id-b, got %+v (ok=%v)", conn, ok)
+	}
+
+	// Clear filter and sort by download descending
+	c.filterText = ""
+	c.sortMode = connSortDownload
+	c.updateConnectionsTable()
+	if got, _ := c.connectionsTable.GetCell(1, 0).GetReference().(string); got != "id-b" {
+		t.Fatalf("download sort row 1 = %q, want id-b", got)
+	}
 }

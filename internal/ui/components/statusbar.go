@@ -19,10 +19,10 @@ import (
 // StatusBar represents the bottom status bar
 type StatusBar struct {
 	*tview.TextView
-	mu       sync.RWMutex
-	traffic  *models.Traffic
-	config   *models.Config
-	bus      *events.Bus
+	mu        sync.RWMutex
+	traffic   *models.Traffic
+	config    *models.Config
+	bus       *events.Bus
 	busUnsubs []func()
 
 	ctx    context.Context

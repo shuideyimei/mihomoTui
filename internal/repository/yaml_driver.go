@@ -123,6 +123,7 @@ func (d *LocalYAMLDriver) BatchAddRuleProviders(providers []models.RuleProviderE
 			URL:      p.URL,
 			Behavior: p.Behavior,
 			Interval: p.Interval,
+			Target:   p.Target,
 		})
 	}
 	return config.BatchAddRuleProvidersToConfig(batch)

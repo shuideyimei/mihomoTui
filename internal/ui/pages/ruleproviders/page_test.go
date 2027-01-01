@@ -1,6 +1,7 @@
 package ruleproviders
 
 import (
+	"errors"
 	"runtime"
 	"sync"
 	"testing"
@@ -18,6 +19,8 @@ import (
 type mockRuleProviderRepo struct {
 	mu            sync.Mutex
 	ruleProviders []models.RuleProviderEntry
+	getErr        error
+	batchErr      error
 }
 
 func (m *mockRuleProviderRepo) GetProxyProviders() ([]models.ProviderInfo, error) {
@@ -35,6 +38,9 @@ func (m *mockRuleProviderRepo) RemoveProxyProvider(name string) error {
 func (m *mockRuleProviderRepo) GetRuleProviders() ([]models.RuleProviderEntry, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.getErr != nil {
+		return nil, m.getErr
+	}
 	res := make([]models.RuleProviderEntry, len(m.ruleProviders))
 	copy(res, m.ruleProviders)
 	return res, nil
@@ -62,6 +68,9 @@ func (m *mockRuleProviderRepo) DeleteRuleProvider(name string) (string, error) {
 func (m *mockRuleProviderRepo) BatchAddRuleProviders(providers []models.RuleProviderEntry) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.batchErr != nil {
+		return "", m.batchErr
+	}
 	m.ruleProviders = append(m.ruleProviders, providers...)
 	return "", nil
 }
@@ -240,5 +249,253 @@ func TestPage_ActivateDeactivate_GoroutineLeak(t *testing.T) {
 				return
 			}
 		}
+	}
+}
+
+// ---------------------------------------------------------------------------
+// importQuickPresets / quick-import key handling
+// ---------------------------------------------------------------------------
+
+func TestQuickPresets_TargetsValid(t *testing.T) {
+	allowed := map[string]bool{"REJECT": true, "PROXY": true, "DIRECT": true}
+	for _, preset := range quickPresets {
+		if preset.Name == "" || preset.URL == "" || preset.Behavior == "" {
+			t.Errorf("preset %q has empty fields", preset.Name)
+		}
+		if !allowed[preset.Target] {
+			t.Errorf("preset %q has invalid target %q", preset.Name, preset.Target)
+		}
+	}
+}
+
+// seedQuickPresets returns preset entries (without targets) for the given names.
+func seedQuickPresets(t *testing.T, names ...string) []models.RuleProviderEntry {
+	t.Helper()
+	byName := map[string]models.RuleProviderEntry{}
+	for _, preset := range quickPresets {
+		byName[preset.Name] = models.RuleProviderEntry{Name: preset.Name, URL: preset.URL, Behavior: preset.Behavior}
+	}
+	res := make([]models.RuleProviderEntry, 0, len(names))
+	for _, n := range names {
+		e, ok := byName[n]
+		if !ok {
+			t.Fatalf("unknown preset name: %s", n)
+		}
+		res = append(res, e)
+	}
+	return res
+}
+
+func allQuickPresetNames() []string {
+	names := make([]string, 0, len(quickPresets))
+	for _, preset := range quickPresets {
+		names = append(names, preset.Name)
+	}
+	return names
+}
+
+func newQuickTestList() *tview.List {
+	ql := tview.NewList()
+	for _, preset := range quickPresets {
+		ql.AddItem(preset.Name, "", 0, nil)
+	}
+	return ql
+}
+
+func TestImportAllQuickPresets_FullImport(t *testing.T) {
+	initRuleProvidersTest()
+	mockRepo := &mockRuleProviderRepo{}
+	p := NewPage(service.NewProviderService(mockRepo, nil))
+
+	p.importQuickPresets(quickPresets)
+	time.Sleep(50 * time.Millisecond)
+
+	mockRepo.mu.Lock()
+	count := len(mockRepo.ruleProviders)
+	byName := make(map[string]string, len(mockRepo.ruleProviders))
+	for _, rp := range mockRepo.ruleProviders {
+		byName[rp.Name] = rp.Target
+	}
+	mockRepo.mu.Unlock()
+	if count != len(quickPresets) {
+		t.Errorf("expected %d rule providers after import all, got %d", len(quickPresets), count)
+	}
+	for _, preset := range quickPresets {
+		if byName[preset.Name] != preset.Target {
+			t.Errorf("preset %s: expected target %s, got %s", preset.Name, preset.Target, byName[preset.Name])
+		}
+	}
+}
+
+func TestImportAllQuickPresets_PartialSkip(t *testing.T) {
+	initRuleProvidersTest()
+	mockRepo := &mockRuleProviderRepo{ruleProviders: seedQuickPresets(t, "reject", "direct")}
+	p := NewPage(service.NewProviderService(mockRepo, nil))
+
+	p.importQuickPresets(quickPresets)
+	time.Sleep(50 * time.Millisecond)
+
+	mockRepo.mu.Lock()
+	count := len(mockRepo.ruleProviders)
+	mockRepo.mu.Unlock()
+	if count != len(quickPresets) {
+		t.Errorf("expected %d rule providers (skipped existing), got %d", len(quickPresets), count)
+	}
+}
+
+func TestImportAllQuickPresets_AllExist(t *testing.T) {
+	initRuleProvidersTest()
+	mockRepo := &mockRuleProviderRepo{ruleProviders: seedQuickPresets(t, allQuickPresetNames()...)}
+	p := NewPage(service.NewProviderService(mockRepo, nil))
+
+	p.importQuickPresets(quickPresets)
+	time.Sleep(50 * time.Millisecond)
+
+	mockRepo.mu.Lock()
+	count := len(mockRepo.ruleProviders)
+	mockRepo.mu.Unlock()
+	if count != len(quickPresets) {
+		t.Errorf("expected %d rule providers (all skipped, no duplicates), got %d", len(quickPresets), count)
+	}
+}
+
+func TestImportAllQuickPresets_ConfigReadFail(t *testing.T) {
+	initRuleProvidersTest()
+	mockRepo := &mockRuleProviderRepo{getErr: errors.New("read fail")}
+	p := NewPage(service.NewProviderService(mockRepo, nil))
+
+	p.importQuickPresets(quickPresets)
+	time.Sleep(50 * time.Millisecond)
+
+	mockRepo.mu.Lock()
+	count := len(mockRepo.ruleProviders)
+	mockRepo.mu.Unlock()
+	if count != 0 {
+		t.Errorf("expected no writes when config read fails, got %d", count)
+	}
+}
+
+func TestImportAllQuickPresets_BatchFail(t *testing.T) {
+	initRuleProvidersTest()
+	mockRepo := &mockRuleProviderRepo{batchErr: errors.New("batch fail")}
+	p := NewPage(service.NewProviderService(mockRepo, nil))
+
+	p.importQuickPresets(quickPresets)
+	time.Sleep(50 * time.Millisecond)
+
+	mockRepo.mu.Lock()
+	count := len(mockRepo.ruleProviders)
+	mockRepo.mu.Unlock()
+	if count != 0 {
+		t.Errorf("expected no writes when batch import fails, got %d", count)
+	}
+}
+
+func TestImportAllQuickPresets_ReentrantGuard(t *testing.T) {
+	initRuleProvidersTest()
+	mockRepo := &mockRuleProviderRepo{}
+	p := NewPage(service.NewProviderService(mockRepo, nil))
+
+	p.mu.Lock()
+	p.importing = true
+	p.mu.Unlock()
+
+	p.importQuickPresets(quickPresets)
+	time.Sleep(50 * time.Millisecond)
+
+	mockRepo.mu.Lock()
+	count := len(mockRepo.ruleProviders)
+	mockRepo.mu.Unlock()
+	if count != 0 {
+		t.Errorf("expected no writes while import in progress, got %d", count)
+	}
+}
+
+func TestImportQuickPresets_SingleExist(t *testing.T) {
+	initRuleProvidersTest()
+	mockRepo := &mockRuleProviderRepo{ruleProviders: seedQuickPresets(t, "reject")}
+	p := NewPage(service.NewProviderService(mockRepo, nil))
+
+	p.importQuickPresets([]QuickPreset{quickPresets[0]})
+	time.Sleep(50 * time.Millisecond)
+
+	mockRepo.mu.Lock()
+	count := len(mockRepo.ruleProviders)
+	mockRepo.mu.Unlock()
+	if count != 1 {
+		t.Errorf("expected no writes when single preset already exists, got %d", count)
+	}
+}
+
+func TestQuickImportKey_EnterImportsSelected(t *testing.T) {
+	initRuleProvidersTest()
+	mockRepo := &mockRuleProviderRepo{}
+	p := NewPage(service.NewProviderService(mockRepo, nil))
+
+	ql := newQuickTestList()
+	p.onQuickImportKey(tcell.NewEventKey(tcell.KeyEnter, 0, tcell.ModNone), ql)
+	time.Sleep(50 * time.Millisecond)
+
+	mockRepo.mu.Lock()
+	count := len(mockRepo.ruleProviders)
+	name := ""
+	target := ""
+	if count == 1 {
+		name = mockRepo.ruleProviders[0].Name
+		target = mockRepo.ruleProviders[0].Target
+	}
+	mockRepo.mu.Unlock()
+	if count != 1 || name != quickPresets[0].Name {
+		t.Errorf("expected %s imported, got count=%d name=%s", quickPresets[0].Name, count, name)
+	}
+	if target != quickPresets[0].Target {
+		t.Errorf("expected Enter import to pass target %s, got %s", quickPresets[0].Target, target)
+	}
+}
+
+func TestQuickImportKey_AImportsAll(t *testing.T) {
+	initRuleProvidersTest()
+	mockRepo := &mockRuleProviderRepo{}
+	p := NewPage(service.NewProviderService(mockRepo, nil))
+
+	ql := newQuickTestList()
+	p.onQuickImportKey(tcell.NewEventKey(tcell.KeyRune, 'a', tcell.ModNone), ql)
+	time.Sleep(50 * time.Millisecond)
+
+	mockRepo.mu.Lock()
+	count := len(mockRepo.ruleProviders)
+	mockRepo.mu.Unlock()
+	if count != len(quickPresets) {
+		t.Errorf("expected %d rule providers after pressing A, got %d", len(quickPresets), count)
+	}
+}
+
+func TestQuickImportKey_EscapeConsumed(t *testing.T) {
+	initRuleProvidersTest()
+	mockRepo := &mockRuleProviderRepo{}
+	p := NewPage(service.NewProviderService(mockRepo, nil))
+
+	p.mu.Lock()
+	p.showInput = true
+	p.mu.Unlock()
+
+	ql := newQuickTestList()
+	res := p.onQuickImportKey(tcell.NewEventKey(tcell.KeyEscape, 0, tcell.ModNone), ql)
+	if res != nil {
+		t.Errorf("expected Esc to be consumed, got %v", res)
+	}
+
+	p.mu.Lock()
+	showInput := p.showInput
+	p.mu.Unlock()
+	if showInput {
+		t.Errorf("expected showInput false after Esc")
+	}
+
+	mockRepo.mu.Lock()
+	count := len(mockRepo.ruleProviders)
+	mockRepo.mu.Unlock()
+	if count != 0 {
+		t.Errorf("expected no imports on Esc, got %d", count)
 	}
 }

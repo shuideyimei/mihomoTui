@@ -222,3 +222,60 @@ rule-providers:
 		t.Fatalf("expected 3 rule providers, got %d", len(updatedRuleProviders))
 	}
 }
+
+func TestLocalYAMLDriver_BatchAddRuleProvidersTarget(t *testing.T) {
+	tmpDir, err := os.MkdirTemp("", "repo_target_test_*")
+	if err != nil {
+		t.Fatalf("failed to create temp dir: %v", err)
+	}
+	defer os.RemoveAll(tmpDir)
+
+	testFile := filepath.Join(tmpDir, "config.yaml")
+	initialContent := `port: 7890
+mode: rule
+rules:
+  - MATCH,DIRECT
+`
+	if err := os.WriteFile(testFile, []byte(initialContent), 0644); err != nil {
+		t.Fatalf("failed to write initial config: %v", err)
+	}
+
+	t.Setenv("MIHOMO_CONFIG_PATH", testFile)
+	driver := NewLocalYAMLDriver()
+
+	batch := []models.RuleProviderEntry{
+		{Name: "reject", URL: "https://example.com/reject.txt", Behavior: "domain", Interval: 3600, Target: "REJECT"},
+		{Name: "direct", URL: "https://example.com/direct.txt", Behavior: "domain", Interval: 3600, Target: "DIRECT"},
+		{Name: "proxy", URL: "https://example.com/proxy.txt", Behavior: "domain", Interval: 3600},
+	}
+	if _, err := driver.BatchAddRuleProviders(batch); err != nil {
+		t.Fatalf("BatchAddRuleProviders failed: %v", err)
+	}
+
+	rules, err := driver.GetRules()
+	if err != nil {
+		t.Fatalf("GetRules failed: %v", err)
+	}
+	want := map[string]string{
+		"reject": "REJECT",
+		"direct": "DIRECT",
+		"proxy":  "PROXY", // empty Target falls back to PROXY
+	}
+	for _, r := range rules {
+		if r.Type != "RULE-SET" {
+			continue
+		}
+		target, ok := want[r.Payload]
+		if !ok {
+			t.Errorf("unexpected RULE-SET payload: %s", r.Payload)
+			continue
+		}
+		if r.Proxy != target {
+			t.Errorf("RULE-SET,%s: expected target %s, got %s", r.Payload, target, r.Proxy)
+		}
+		delete(want, r.Payload)
+	}
+	if len(want) != 0 {
+		t.Errorf("missing RULE-SET entries for: %v", want)
+	}
+}

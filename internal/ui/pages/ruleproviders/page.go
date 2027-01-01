@@ -23,22 +23,23 @@ type QuickPreset struct {
 	Name     string
 	URL      string
 	Behavior string
+	Target   string
 }
 
 var quickPresets = []QuickPreset{
-	{"reject", "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/reject.txt", "domain"},
-	{"proxy", "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/proxy.txt", "domain"},
-	{"direct", "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/direct.txt", "domain"},
-	{"private", "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/private.txt", "domain"},
-	{"icloud", "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/icloud.txt", "domain"},
-	{"apple", "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/apple.txt", "domain"},
-	{"google", "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/google.txt", "domain"},
-	{"gfw", "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/gfw.txt", "domain"},
-	{"tld-not-cn", "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/tld-not-cn.txt", "domain"},
-	{"telegramcidr", "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/telegramcidr.txt", "ipcidr"},
-	{"cncidr", "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/cncidr.txt", "ipcidr"},
-	{"lancidr", "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/lancidr.txt", "ipcidr"},
-	{"applications", "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/applications.txt", "classical"},
+	{Name: "reject", URL: "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/reject.txt", Behavior: "domain", Target: "REJECT"},
+	{Name: "proxy", URL: "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/proxy.txt", Behavior: "domain", Target: "PROXY"},
+	{Name: "direct", URL: "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/direct.txt", Behavior: "domain", Target: "DIRECT"},
+	{Name: "private", URL: "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/private.txt", Behavior: "domain", Target: "DIRECT"},
+	{Name: "icloud", URL: "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/icloud.txt", Behavior: "domain", Target: "DIRECT"},
+	{Name: "apple", URL: "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/apple.txt", Behavior: "domain", Target: "DIRECT"},
+	{Name: "google", URL: "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/google.txt", Behavior: "domain", Target: "PROXY"},
+	{Name: "gfw", URL: "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/gfw.txt", Behavior: "domain", Target: "PROXY"},
+	{Name: "tld-not-cn", URL: "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/tld-not-cn.txt", Behavior: "domain", Target: "PROXY"},
+	{Name: "telegramcidr", URL: "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/telegramcidr.txt", Behavior: "ipcidr", Target: "PROXY"},
+	{Name: "cncidr", URL: "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/cncidr.txt", Behavior: "ipcidr", Target: "DIRECT"},
+	{Name: "lancidr", URL: "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/lancidr.txt", Behavior: "ipcidr", Target: "DIRECT"},
+	{Name: "applications", URL: "https://raw.githubusercontent.com/Loyalsoldier/clash-rules/release/applications.txt", Behavior: "classical", Target: "DIRECT"},
 }
 
 type Page struct {
@@ -60,6 +61,7 @@ type Page struct {
 
 	selectedIndex int
 	showInput     bool
+	importing     bool
 	mu            sync.Mutex
 
 	pasteTextArea   *tview.TextArea
@@ -328,25 +330,34 @@ func (p *Page) showQuickImportPage() {
 	}
 
 	quickList.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
-		if ev.Key() == tcell.KeyEscape {
-			p.hideQuickImport()
-			return nil
-		}
-		if ev.Key() == tcell.KeyEnter {
-			idx := quickList.GetCurrentItem()
-			if idx >= 0 && idx < len(quickPresets) {
-				preset := quickPresets[idx]
-				p.hideQuickImport()
-				go p.importFromURL(preset.Name, preset.URL, preset.Behavior, 3600)
-			}
-			return nil
-		}
-		return ev
+		return p.onQuickImportKey(ev, quickList)
 	})
 
 	p.showStatus(i18n.T("rp.quick_import_hint"))
 
 	p.AddItem(quickList, 0, 1, true)
+}
+
+// onQuickImportKey handles key events for the quick-import preset list.
+func (p *Page) onQuickImportKey(ev *tcell.EventKey, quickList *tview.List) *tcell.EventKey {
+	switch {
+	case ev.Key() == tcell.KeyEscape:
+		p.hideQuickImport()
+		return nil
+	case ev.Key() == tcell.KeyEnter:
+		idx := quickList.GetCurrentItem()
+		if idx >= 0 && idx < len(quickPresets) {
+			preset := quickPresets[idx]
+			p.hideQuickImport()
+			go p.importQuickPresets([]QuickPreset{preset})
+		}
+		return nil
+	case ev.Rune() == 'a' || ev.Rune() == 'A':
+		p.hideQuickImport()
+		go p.importQuickPresets(quickPresets)
+		return nil
+	}
+	return ev
 }
 
 func (p *Page) hideQuickImport() {
@@ -362,7 +373,88 @@ func (p *Page) hideQuickImport() {
 		if items > 1 {
 			p.RemoveItem(p.GetItem(items - 1))
 		}
+		ui.Updater.SetFocus(p.subList)
 		p.status.SetText(i18n.T("rp.status_ready"))
+	})
+}
+
+// importQuickPresets imports the given quick presets in batch, skipping any
+// that already exist. Used by both single-preset (Enter) and import-all (A).
+func (p *Page) importQuickPresets(presets []QuickPreset) {
+	p.mu.Lock()
+	if p.importing {
+		p.mu.Unlock()
+		p.showStatus(i18n.T("rp.import_in_progress"))
+		return
+	}
+	p.importing = true
+	p.mu.Unlock()
+	defer func() {
+		p.mu.Lock()
+		p.importing = false
+		p.mu.Unlock()
+	}()
+
+	svc := p.getProviderService()
+	providers, err := svc.GetRuleProviders()
+	if err != nil {
+		p.showError(fmt.Sprintf(i18n.T("rp.config_read_fail"), err))
+		return
+	}
+	existing := make(map[string]bool, len(providers))
+	for _, rp := range providers {
+		existing[rp.Name] = true
+	}
+
+	batch := make([]models.RuleProviderEntry, 0, len(presets))
+	skipped := 0
+	for _, preset := range presets {
+		if existing[preset.Name] {
+			skipped++
+			continue
+		}
+		batch = append(batch, models.RuleProviderEntry{
+			Name:     preset.Name,
+			URL:      preset.URL,
+			Behavior: preset.Behavior,
+			Interval: 3600,
+			Target:   preset.Target,
+		})
+	}
+
+	if len(batch) == 0 {
+		if len(presets) == 1 {
+			p.showStatus(i18n.T("rp.quick_import_single_exist"))
+		} else {
+			p.showStatus(i18n.T("rp.quick_import_all_exist"))
+		}
+		return
+	}
+
+	p.showStatus(fmt.Sprintf(i18n.T("rp.importing_count"), len(batch)))
+	_, err = svc.BatchAddRuleProviders(batch)
+	if err != nil {
+		log.Printf("[ruleproviders] quick import failed: %v", err)
+		p.showError(fmt.Sprintf(i18n.T("rp.import_fail"), err))
+		return
+	}
+
+	msg := fmt.Sprintf(i18n.T("rp.import_ok_count"), len(batch))
+	if skipped > 0 {
+		msg += fmt.Sprintf(i18n.T("rp.skip_count"), skipped)
+	}
+	providersList, err := svc.GetRuleProviders()
+	if err != nil {
+		p.showError(fmt.Sprintf(i18n.T("rp.config_read_fail"), err))
+		return
+	}
+	ui.Updater.PostUi(func() {
+		p.mu.Lock()
+		p.providers = providersList
+		p.mu.Unlock()
+		p.updateSubList()
+		p.status.SetText(msg)
+		ui.Updater.SetFocus(p.subList)
 	})
 }
 

@@ -1441,6 +1441,9 @@ type RuleProviderBatchEntry struct {
 	URL      string
 	Behavior string
 	Interval int
+	// Target is the rule target group for the generated RULE-SET entry.
+	// Empty means the default target (PROXY).
+	Target string
 }
 
 // BatchAddRuleProvidersToConfig adds multiple rule-providers in a single read-modify-write cycle.
@@ -1489,7 +1492,11 @@ func BatchAddRuleProvidersToConfig(providers []RuleProviderBatchEntry) (configPa
 			rpIdx = len(root.Content) - 2
 		}
 
-		ruleEntry := fmt.Sprintf("RULE-SET,%s,PROXY", p.Name)
+		target := p.Target
+		if target == "" {
+			target = "PROXY"
+		}
+		ruleEntry := fmt.Sprintf("RULE-SET,%s,%s", p.Name, target)
 		if hasRules {
 			rulesList := root.Content[rulesIdx+1]
 			if rulesList.Kind == yaml.SequenceNode {

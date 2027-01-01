@@ -39,6 +39,10 @@ type RuleProviderEntry struct {
 	Path     string `json:"path" yaml:"path"`
 	Interval int    `json:"interval" yaml:"interval"`
 	Format   string `json:"format" yaml:"format"`
+	// Target is the rule target group (e.g. PROXY, DIRECT, REJECT) used when
+	// generating a RULE-SET rule on import. Input-only; it is not part of the
+	// rule-provider definition stored in the config file.
+	Target string `json:"target,omitempty" yaml:"-"`
 }
 
 // ProviderInfo holds metadata about a proxy provider.

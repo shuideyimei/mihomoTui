@@ -319,7 +319,7 @@ if missing or exit_code != 0:
 
 	cmd := exec.Command("python3", "-c", pyScript, binPath, srv.URL, tmpHome)
 	out, err := cmd.CombinedOutput()
-	t.Log(fmt.Sprintf("PTY runner output: %s", strings.TrimSpace(string(out))))
+	t.Logf("PTY runner output: %s", strings.TrimSpace(string(out)))
 	if err != nil {
 		t.Fatalf("real binary PTY smoke test failed: %v\n%s", err, string(out))
 	}
